@@ -31,3 +31,11 @@ name.
 own `HS_DESC UPLOADED` handler (see its own PATCH.md) starts actually
 receiving events instead of silently never being able to subscribe at
 all -- confirmed live via `tetron-testsuite`'s `tor-smoke.sh`.
+
+## Patch 2: ed25519-dalek 1 -> 3 (RUSTSEC-2026-0620, RUSTSEC-2024-0344, RUSTSEC-2022-0093)
+
+**Files:** `Cargo.toml` (`ed25519-dalek = "3"` with `hazmat`, `sha2` added to the `v3` feature), `src/onion/v3/key.rs`.
+
+**Why:** ed25519-dalek 1.0.1 pins curve25519-dalek 3.2.0, which carries RUSTSEC-2026-0620 (AVX-512 scalar multiplication bug, no 3.x fix) and RUSTSEC-2024-0344, while ed25519-dalek 1.0.1 itself carries RUSTSEC-2022-0093. torut 0.2.1 is the latest release, so the pin can only move here.
+
+**Change:** `TorSecretKeyV3` keeps tor's 64-byte expanded key format unchanged. `generate` now builds it directly (clamped SHA-512 of a 32-byte random seed, RFC 8032 5.1.5), the same bytes ed25519-dalek 1's `ExpandedSecretKey::to_bytes` returned. `public` uses `hazmat::ExpandedSecretKey::from_bytes` (which reduces the scalar mod l, giving the same public point) and `VerifyingKey`. `TorPublicKeyV3::from_bytes` uses `VerifyingKey::from_bytes`; its error type is still `ed25519_dalek::SignatureError`. New tests: RFC 8032 test 1 expanded key gives its public key, and `generate` output is clamped and round-trips.

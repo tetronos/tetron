@@ -32,7 +32,8 @@ optional = true
 version = "0.99"
 
 [dependencies.ed25519-dalek]
-version = "1"
+version = "3"
+features = ["hazmat"]
 optional = true
 
 [dependencies.hex]
@@ -78,7 +79,7 @@ features = ["full"]
 control = ["tokio", "rand", "hex", "sha2", "hmac"]
 default = ["serialize", "v3", "control"]
 serialize = ["serde", "serde_derive", "base32", "base64"]
-v3 = ["rand", "ed25519-dalek", "base32", "base64", "sha3"]
+v3 = ["rand", "ed25519-dalek", "base32", "base64", "sha3", "sha2"]
 [badges.maintenance]
 status = "passively-maintained"
 
