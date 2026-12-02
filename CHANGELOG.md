@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.15.10] - 2026-12-01
+
+### Fixed
+
+- A node no longer offers its own overlay (tunnel) addresses to peers as direct connection candidates. Peers used to send connection probes through the tunnel to those addresses, so tetron traffic ran inside tetron itself, and on Android with Verizon cellular the replies made the carrier drop the phone's internet connection repeatedly.
+
+### Security
+
+- RUSTSEC-2026-0620 (curve25519-dalek scalar multiplication bug): curve25519-dalek upgraded to 5.1.0, and the bundled Tor controller library moved to ed25519-dalek 3, which also clears RUSTSEC-2024-0344 and RUSTSEC-2022-0093. `cargo audit` reports no vulnerabilities.
+
 ## [0.15.9] - 2026-11-28
 
 ### Added
