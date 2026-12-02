@@ -1244,7 +1244,7 @@ class SelfCaptureNoOverlayCandidates(Requirement):
     (SELFCAPTURE-ROUTE-001); on Android the app's UID bypasses its own VPN,
     so the reply leaves on the cellular bearer with the overlay address as
     its source. Verizon tears the PDN down on that (tetron-mobile MOBILE-036,
-    live-verified 2026-12-01 on a Pixel 8 Pro: 12 bearer drops in 300 s).
+    live-verified 2026-12-01 on an Android test phone: 12 bearer drops in 300 s).
     An overlay address is never a usable underlay path: reaching it already
     requires a working tetron connection.
 
