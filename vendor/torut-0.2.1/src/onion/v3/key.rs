@@ -1,5 +1,7 @@
-use ed25519_dalek::{ExpandedSecretKey, PublicKey, SecretKey, SignatureError};
-use rand::thread_rng;
+use ed25519_dalek::hazmat::ExpandedSecretKey;
+use ed25519_dalek::{SignatureError, VerifyingKey};
+use rand::{thread_rng, RngCore};
+use sha2::{Digest, Sha512};
 
 use crate::onion::OnionAddressV3;
 use crate::utils::BASE32_ALPHA;
@@ -10,7 +12,7 @@ pub const TORV3_PUBLIC_KEY_LENGTH: usize = ed25519_dalek::PUBLIC_KEY_LENGTH;
 
 /// Standardises usage of Tor V3 secret keys, which is 65 bytes
 /// (equal to Ed25519 extended secret key length)
-pub const TORV3_SECRET_KEY_LENGTH: usize = ed25519_dalek::EXPANDED_SECRET_KEY_LENGTH;
+pub const TORV3_SECRET_KEY_LENGTH: usize = 64;
 
 /// TorPublicKeyV3 describes onion service's public key(use to connect to onion service)
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -66,7 +68,7 @@ impl TorPublicKeyV3 {
     /// * `InternalError::PointDecompressionError`
     #[inline]
     pub fn from_bytes(bytes: &[u8; TORV3_PUBLIC_KEY_LENGTH]) -> Result<TorPublicKeyV3, SignatureError> {
-        PublicKey::from_bytes(bytes).map(|_pk| TorPublicKeyV3(bytes.clone()))
+        VerifyingKey::from_bytes(bytes).map(|_pk| TorPublicKeyV3(*bytes))
     }
 
     /// get_onion_address creates onion address from public key.
@@ -115,15 +117,22 @@ impl TorSecretKeyV3 {
 
     /// generate generates new `TorSecretKeyV3`
     pub fn generate() -> Self {
-        let sk: SecretKey = SecretKey::generate(&mut thread_rng());
-        let esk = ExpandedSecretKey::from(&sk);
-        TorSecretKeyV3(esk.to_bytes())
+        // Tor's expanded key: clamped SHA-512 of a random seed (RFC 8032
+        // 5.1.5), the same bytes ed25519-dalek 1's ExpandedSecretKey held.
+        let mut seed = [0u8; 32];
+        thread_rng().fill_bytes(&mut seed);
+        let mut esk = [0u8; TORV3_SECRET_KEY_LENGTH];
+        esk.copy_from_slice(&Sha512::digest(&seed));
+        esk[0] &= 248;
+        esk[31] &= 127;
+        esk[31] |= 64;
+        TorSecretKeyV3(esk)
     }
 
     /// creates `TorPublicKeyV3` from this secret key
     pub fn public(&self) -> TorPublicKeyV3 {
-        let esk = ExpandedSecretKey::from_bytes(&self.0).expect("Invalid secret key contained");
-        TorPublicKeyV3(PublicKey::from(&esk).to_bytes())
+        let esk = ExpandedSecretKey::from_bytes(&self.0);
+        TorPublicKeyV3(VerifyingKey::from(&esk).to_bytes())
     }
 
     pub fn as_bytes(&self) -> [u8; 64] {
@@ -154,3 +163,32 @@ impl Drop for TorSecretKeyV3 {
     }
 }
 */
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hex(s: &str) -> Vec<u8> {
+        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    }
+
+    // RFC 8032 section 7.1, test 1: tor's expanded key is the clamped
+    // SHA-512 of the seed, and must give the published public key.
+    #[test]
+    fn rfc8032_expanded_key_gives_public_key() {
+        let mut esk = [0u8; 64];
+        esk.copy_from_slice(&hex("307c83864f2833cb427a2ef1c00a013cfdff2768d980c0a3a520f006904de94f9b4f0afe280b746a778684e75442502057b7473a03f08f96f5a38e9287e01f8f"));
+        let pk = hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
+        assert_eq!(&TorSecretKeyV3::from(esk).public().to_bytes()[..], &pk[..]);
+    }
+
+    #[test]
+    fn generate_is_clamped_and_round_trips() {
+        let sk = TorSecretKeyV3::generate();
+        let b = sk.as_bytes();
+        assert_eq!(b[0] & 7, 0);
+        assert_eq!(b[31] & 0xc0, 0x40);
+        let pk = sk.public();
+        assert_eq!(TorPublicKeyV3::from_bytes(pk.as_bytes()).unwrap(), pk);
+        assert_ne!(TorSecretKeyV3::generate(), sk);
+    }
+}

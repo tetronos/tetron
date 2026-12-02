@@ -79,11 +79,11 @@ class CargoAuditClean(Constraint):
     full dependency tree (including feature-gated deps, e.g. `torut` behind
     the optional `tor` feature) against the RustSec advisory database.
     Accepted, already-reviewed advisories are ignored via a dated,
-    documented entry in `.cargo/audit.toml` -- currently `RUSTSEC-2024-0344`
-    and `RUSTSEC-2022-0093` (old `curve25519-dalek`/`ed25519-dalek` pulled
-    in transitively by `torut`/`iroh-tor-transport`; `torut` 0.2.1 is the
-    latest version on crates.io as of 2026-07-23 and hasn't modernized that
-    pin, so this isn't fixable from tetron's side -- revisit if it ever is).
+    documented entry in `.cargo/audit.toml`. Old `curve25519-dalek` 3.x /
+    `ed25519-dalek` 1.x from `torut` (RUSTSEC-2024-0344, RUSTSEC-2022-0093,
+    RUSTSEC-2026-0620) are fixed, not ignored: the vendored `torut` is
+    patched onto `ed25519-dalek` 3 (vendor/torut-0.2.1/PATCH.md, Patch 2),
+    so no pre-5.1 `curve25519-dalek` remains in the tree.
     This constraint fails only on a genuinely new, not-yet-reviewed
     advisory, never on the tree being imperfect in general; it also fails
     distinctly (not silently as "0 vulnerabilities") if `cargo-audit` itself
