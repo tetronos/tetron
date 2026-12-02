@@ -68,6 +68,10 @@ pub type TorTransportHandle = Option<Arc<iroh_tor_transport::TorCustomTransport>
 #[cfg(not(feature = "tor"))]
 pub type TorTransportHandle = ();
 
+/// SELFCAPTURE-ADVERTISE-001: returns true for a local interface IP iroh
+/// must not advertise as a direct address (this node's own overlay IPs).
+pub type LocalIpFilter = Arc<dyn Fn(std::net::IpAddr) -> bool + Send + Sync>;
+
 /// Creates an iroh endpoint with the N0 preset (NAT traversal + relay fallback).
 /// When `tor`/`veilid` is true and the matching cargo feature is enabled, adds
 /// that custom transport alongside the default relay transport. `listen_port`
@@ -102,6 +106,7 @@ pub async fn create_endpoint_with_alpns(
     discovery: &ServerOverride,
     listen_port: u16,
     path_preference: PathPreferenceSlot,
+    exclude_local_ips: LocalIpFilter,
 ) -> Result<(
     Endpoint,
     Arc<arc_swap::ArcSwapOption<String>>,
@@ -169,6 +174,7 @@ pub async fn create_endpoint_with_alpns(
         relay,
         discovery,
         path_preference.clone(),
+        exclude_local_ips.clone(),
     )
     .await
     {
@@ -188,6 +194,7 @@ pub async fn create_endpoint_with_alpns(
                 relay,
                 discovery,
                 path_preference,
+                exclude_local_ips,
             )
             .await
             .context("failed to bind iroh endpoint")?
@@ -219,6 +226,7 @@ async fn bind_endpoint(
     relay: &ServerOverride,
     discovery: &ServerOverride,
     path_preference: PathPreferenceSlot,
+    exclude_local_ips: LocalIpFilter,
 ) -> Result<(
     Endpoint,
     Arc<arc_swap::ArcSwapOption<String>>,
@@ -239,6 +247,9 @@ async fn bind_endpoint(
         .path_selector(
             Arc::new(TetronPathSelector::new(path_preference)) as Arc<dyn iroh::PathSelector>
         )
+        // SELFCAPTURE-ADVERTISE-001: never offer our own overlay (TUN)
+        // addresses as direct-dial candidates (vendored iroh Patch 8).
+        .exclude_local_ips(move |ip| exclude_local_ips(ip))
         // Rayfish's data plane is a single stream of QUIC datagrams per peer
         // (TUN packets → `send_datagram`), with a few reliable control streams per
         // connection. Tune the transport config for that shape:

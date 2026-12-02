@@ -144,6 +144,8 @@ pub struct Builder {
     max_tls_tickets: usize,
     hooks: EndpointHooksList,
     path_selector: Arc<dyn PathSelector>,
+    /// tetron-local patch (PATCH.md, Patch 8, SELFCAPTURE-ADVERTISE-001).
+    exclude_local_ips: Option<socket::LocalIpFilter>,
     portmapper_config: PortmapperConfig,
     net_report_config: NetReportConfig,
     crypto_provider: Option<Arc<rustls::crypto::CryptoProvider>>,
@@ -212,6 +214,7 @@ impl Builder {
             transports,
             hooks: Default::default(),
             path_selector: Arc::new(BiasedRttPathSelector::default()),
+            exclude_local_ips: None,
             portmapper_config: Default::default(),
             net_report_config: Default::default(),
             crypto_provider: None,
@@ -275,6 +278,7 @@ impl Builder {
             metrics,
             hooks: self.hooks,
             path_selector: self.path_selector,
+            exclude_local_ips: self.exclude_local_ips,
             portmapper_config: self.portmapper_config,
             net_report_config: self.net_report_config,
             static_config,
@@ -839,6 +843,18 @@ impl Builder {
     #[cfg(feature = "unstable-custom-transports")]
     pub fn path_selector(mut self, selector: Arc<dyn PathSelector>) -> Self {
         self.path_selector = selector;
+        self
+    }
+
+    /// tetron-local patch (PATCH.md, Patch 8, SELFCAPTURE-ADVERTISE-001):
+    /// never advertise a local interface IP for which `filter` returns true
+    /// as a direct address. Called each time direct addresses are
+    /// recomputed, so the excluded set may change at runtime.
+    pub fn exclude_local_ips(
+        mut self,
+        filter: impl Fn(std::net::IpAddr) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.exclude_local_ips = Some(socket::LocalIpFilter(Arc::new(filter)));
         self
     }
 }

@@ -176,6 +176,9 @@ async fn build_daemon(
     let path_preference: crate::path_selector::PathPreferenceSlot = Arc::new(
         arc_swap::ArcSwapOption::from(app_config.path_preference.clone().map(Arc::new)),
     );
+    // SELFCAPTURE-ADVERTISE-001: built before the endpoint so iroh's
+    // candidate filter can read every joined network's overlay IPs live.
+    let networks: Arc<DashMap<String, super::super::NetworkHandle>> = Arc::new(DashMap::new());
     let (ep, veilid_node_id, tor_addr_lookup, tor_transport_keepalive) =
         transport::create_endpoint_with_alpns(
             key.clone(),
@@ -186,6 +189,7 @@ async fn build_daemon(
             &app_config.discovery_dns,
             listen_port,
             path_preference.clone(),
+            overlay_ip_filter(networks.clone()),
         )
         .await?;
 
@@ -243,7 +247,7 @@ async fn build_daemon(
         path_preference,
         identity,
         stats: stats.clone(),
-        networks: Arc::new(DashMap::new()),
+        networks,
         shutdown_token: token.clone(),
         blob_store,
         protocol_router: protocol_router.clone(),
@@ -1060,4 +1064,15 @@ mod tests {
         let out = truncate_decode_error(&s);
         assert!(out.is_char_boundary(out.len() - "... (truncated)".len()));
     }
+}
+
+/// SELFCAPTURE-ADVERTISE-001: iroh's local-IP exclusion filter, reading the
+/// live network map so joins/leaves need no extra hook.
+fn overlay_ip_filter(
+    networks: Arc<DashMap<String, super::super::NetworkHandle>>,
+) -> transport::LocalIpFilter {
+    Arc::new(move |ip| {
+        let nets: Vec<_> = networks.iter().map(|h| (h.my_ip, h.network_key)).collect();
+        crate::selfcapture::is_own_overlay_ip(ip, nets.iter().map(|(v4, key)| (*v4, key)))
+    })
 }

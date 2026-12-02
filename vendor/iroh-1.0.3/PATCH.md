@@ -430,3 +430,13 @@ to `Veilid` within the check's ~10s wait (well inside the 3s tick
 interval's margin), and `tetron config unset path-preference` correctly
 reverted it to `Direct`. See `spec/core.py`'s `TransportPathPreference`
 (PATHPREF-001) for the full account, including the first (failed) attempt.
+
+## Patch 8: `Builder::exclude_local_ips` keeps overlay addresses out of direct-address candidates (SELFCAPTURE-ADVERTISE-001)
+
+**Files:** `src/endpoint.rs` (new `Builder` field and `exclude_local_ips` method, passed into `socket::Options`), `src/socket.rs` (new `LocalIpFilter` newtype, `Options`/`Socket` field, applied in `Actor::collect_local_addresses`, new unit test `test_exclude_local_ips`).
+
+**Found:** 2026-12-01, root-causing tetron-mobile's cellular internet loss (tetron-mobile MOBILE-036). `collect_local_addresses` pairs every non-loopback interface IP with the bound port, TUN devices included, so each tetron node advertises its own overlay IPv4/IPv6 as a direct-dial candidate. Peers then probe that address through the mesh; on Android the reply leaves the cellular bearer with the overlay address as source and the carrier tears the PDN down.
+
+**Fix:** an optional `Fn(IpAddr) -> bool` set via `Builder::exclude_local_ips`. Interface IPs it returns true for are removed before the loopback fallback, and a socket bound to a specific excluded address is not advertised either. The filter is called on every recompute (every interface change), so the excluded set may change at runtime. tetron passes `selfcapture::is_own_overlay_ip` over the live network map.
+
+**Status:** unit-tested (`test_exclude_local_ips`, run on a standalone copy of this crate with an empty `[workspace]` table, since it is not a workspace member of tetron).
