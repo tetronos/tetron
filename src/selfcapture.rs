@@ -292,3 +292,66 @@ mod imp {
 
     pub(super) fn teardown_inner() {}
 }
+
+/// SELFCAPTURE-ADVERTISE-001: true when `ip` is this node's own overlay
+/// address on one of `nets` (`(my_ip, network_key)` per joined network):
+/// its exact IPv4, or any IPv6 inside the network's `/56`. iroh calls this
+/// (via `Builder::exclude_local_ips`, vendored Patch 8) to keep TUN
+/// addresses out of the direct-address candidates it advertises.
+pub fn is_own_overlay_ip<'a>(
+    ip: std::net::IpAddr,
+    nets: impl IntoIterator<Item = (std::net::Ipv4Addr, &'a iroh::EndpointId)>,
+) -> bool {
+    nets.into_iter().any(|(my_ip, key)| match ip {
+        std::net::IpAddr::V4(v4) => v4 == my_ip,
+        std::net::IpAddr::V6(v6) => crate::addressing::ipv6_in_network(v6, key),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_own_overlay_ip;
+    use crate::addressing::derive_ipv6;
+    use std::net::{IpAddr, Ipv4Addr};
+
+    fn id(seed: u8) -> iroh::EndpointId {
+        iroh::SecretKey::from([seed; 32]).public()
+    }
+
+    #[test]
+    fn own_overlay_v4_excluded_others_kept() {
+        let net = id(1);
+        let nets = [(Ipv4Addr::new(10, 77, 0, 85), &net)];
+        assert!(is_own_overlay_ip(
+            IpAddr::V4(Ipv4Addr::new(10, 77, 0, 85)),
+            nets
+        ));
+        // another member's overlay IP, a real LAN IP, a public IP
+        for ip in [[10, 77, 0, 86], [192, 168, 1, 20], [8, 8, 8, 8]] {
+            assert!(!is_own_overlay_ip(IpAddr::V4(Ipv4Addr::from(ip)), nets));
+        }
+    }
+
+    #[test]
+    fn overlay_v6_in_network_prefix_excluded() {
+        let (net, other) = (id(1), id(2));
+        let nets = [(Ipv4Addr::new(10, 77, 0, 85), &net)];
+        assert!(is_own_overlay_ip(
+            IpAddr::V6(derive_ipv6(&id(3), &net)),
+            nets
+        ));
+        assert!(!is_own_overlay_ip(
+            IpAddr::V6(derive_ipv6(&id(3), &other)),
+            nets
+        ));
+        assert!(!is_own_overlay_ip("2001:db8::1".parse().unwrap(), nets));
+    }
+
+    #[test]
+    fn no_networks_excludes_nothing() {
+        assert!(!is_own_overlay_ip(
+            IpAddr::V4(Ipv4Addr::new(10, 77, 0, 85)),
+            []
+        ));
+    }
+}

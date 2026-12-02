@@ -1232,6 +1232,45 @@ class SelfCaptureRoutingMitigation(Requirement):
     req_id = "SELFCAPTURE-ROUTE-001"
 
 
+class SelfCaptureNoOverlayCandidates(Requirement):
+    """REQUIREMENT-ID: SELFCAPTURE-ADVERTISE-001
+
+    Removes the cause that SELFCAPTURE-ROUTE-001 only routes around: iroh
+    builds its own direct-address candidates from every local interface IP,
+    TUN devices included, so each node advertises its own overlay IPv4/IPv6
+    address (paired with its listen port) to every peer. Peers then send
+    QUIC path probes to that overlay address, which travel through the mesh
+    and arrive on the node's own TUN. On desktop the reply is policy-routed
+    (SELFCAPTURE-ROUTE-001); on Android the app's UID bypasses its own VPN,
+    so the reply leaves on the cellular bearer with the overlay address as
+    its source. Verizon tears the PDN down on that (tetron-mobile MOBILE-036,
+    live-verified 2026-12-01 on a Pixel 8 Pro: 12 bearer drops in 300 s).
+    An overlay address is never a usable underlay path: reaching it already
+    requires a working tetron connection.
+
+    **Behavior:** the daemon never offers its own overlay address of any
+    joined network as an iroh direct-address candidate. Excluded: each
+    network's own IPv4 (`NetworkHandle::my_ip`) and any IPv6 inside that
+    network's `/56` (`addressing::ipv6_in_network`). Checked live against
+    the daemon's network map each time iroh recomputes candidates (iroh
+    recomputes on every interface change, which a TUN coming up or going
+    away is), so joins and leaves need no extra hook.
+
+    **Mechanism:** vendored iroh patch (`vendor/iroh-1.0.3/PATCH.md`,
+    Patch 8): `endpoint::Builder::exclude_local_ips(filter)` takes an
+    `Fn(IpAddr) -> bool`; `collect_local_addresses` drops every interface
+    IP for which it returns true, before the loopback fallback.
+    SELFCAPTURE-ROUTE-001 stays: peers running older versions still
+    advertise overlay candidates.
+
+    **Acceptance:** unit test of the core predicate (own v4 excluded, other
+    members' v4 and real LAN addresses kept, v6 in the network's /56
+    excluded); iroh unit test that an excluded interface IP never appears
+    in the endpoint's direct addresses; core test suite green.
+    """
+    req_id = "SELFCAPTURE-ADVERTISE-001"
+
+
 # --------------------------------------------------------------------------
 # PATH-BLEED-001 status-layer fix (PATHBLEED-STATUS-*)
 # --------------------------------------------------------------------------

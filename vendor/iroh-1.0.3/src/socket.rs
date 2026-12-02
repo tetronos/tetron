@@ -157,6 +157,23 @@ impl From<mpsc::error::SendError<RemoteStateMessage>> for RemoteStateActorStoppe
     }
 }
 
+/// tetron-local patch (PATCH.md, Patch 8, SELFCAPTURE-ADVERTISE-001):
+/// returns true for a local interface IP that must not be advertised.
+#[derive(Clone)]
+pub(crate) struct LocalIpFilter(pub(crate) Arc<dyn Fn(IpAddr) -> bool + Send + Sync>);
+
+impl std::fmt::Debug for LocalIpFilter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LocalIpFilter")
+    }
+}
+
+impl LocalIpFilter {
+    pub(crate) fn excludes(&self, ip: IpAddr) -> bool {
+        (self.0)(ip)
+    }
+}
+
 /// Contains options for `Socket::listen`.
 #[derive(derive_more::Debug)]
 pub(crate) struct Options {
@@ -188,6 +205,8 @@ pub(crate) struct Options {
     pub(crate) metrics: EndpointMetrics,
     pub(crate) hooks: EndpointHooksList,
     pub(crate) path_selector: Arc<dyn PathSelector>,
+    /// tetron-local patch (PATCH.md, Patch 8, SELFCAPTURE-ADVERTISE-001).
+    pub(crate) exclude_local_ips: Option<LocalIpFilter>,
     pub(crate) portmapper_config: portmapper::PortmapperConfig,
     pub(crate) net_report_config: crate::net_report::NetReportConfig,
 
@@ -347,6 +366,9 @@ pub(crate) struct Socket {
     shutdown: ShutdownState,
 
     // - Networking Info
+    /// tetron-local patch (PATCH.md, Patch 8, SELFCAPTURE-ADVERTISE-001):
+    /// interface IPs never offered as direct addresses.
+    exclude_local_ips: Option<LocalIpFilter>,
     /// Our discovered direct addresses.
     direct_addrs: DiscoveredDirectAddrs,
     /// Our latest net-report
@@ -889,6 +911,7 @@ impl EndpointInner {
             metrics,
             hooks,
             path_selector,
+            exclude_local_ips,
             portmapper_config,
             net_report_config,
             static_config,
@@ -996,6 +1019,7 @@ impl EndpointInner {
             relay_map: relay_map.clone(),
             address_lookup_user_data: RwLock::new(address_lookup_user_data),
             configured_addrs: RwLock::new(configured_addrs),
+            exclude_local_ips,
             direct_addrs,
             net_report: Watchable::new((None, UpdateReason::None)),
             #[cfg(not(wasm_browser))]
@@ -1933,6 +1957,10 @@ impl Actor {
                 regular: mut ips,
                 loopback,
             } = self.local_interfaces_watcher.get().local_addresses;
+            // tetron-local patch (PATCH.md, Patch 8, SELFCAPTURE-ADVERTISE-001).
+            if let Some(exclude) = &self.sock.exclude_local_ips {
+                ips.retain(|ip| !exclude.excludes(*ip));
+            }
             if ips.is_empty() && addrs.is_empty() {
                 // Include loopback addresses only if there are no other interfaces
                 // or public addresses, this allows testing offline.
@@ -1954,7 +1982,12 @@ impl Actor {
 
         // If a socket is bound to a specific address, add it.
         for (bound, local) in local_addrs {
-            if !bound.ip().is_unspecified() {
+            let excluded = self
+                .sock
+                .exclude_local_ips
+                .as_ref()
+                .is_some_and(|exclude| exclude.excludes(local.ip()));
+            if !bound.ip().is_unspecified() && !excluded {
                 let flags = find_flags(&netmon_state, local.ip());
                 addrs.entry(local).or_insert((DirectAddrType::Local, flags));
             }
@@ -2180,6 +2213,7 @@ mod tests {
             metrics: Default::default(),
             hooks: Default::default(),
             path_selector: Arc::new(BiasedRttPathSelector::default()),
+            exclude_local_ips: None,
             portmapper_config: Default::default(),
             net_report_config: Default::default(),
             static_config,
@@ -2554,6 +2588,29 @@ mod tests {
         assert_eq!(eps0, eps1);
     }
 
+    /// tetron-local patch (PATCH.md, Patch 8, SELFCAPTURE-ADVERTISE-001):
+    /// an excluded interface IP is never offered as a direct address.
+    #[tokio::test]
+    #[traced_test]
+    async fn test_exclude_local_ips() {
+        use super::{LocalAddresses, LocalIpFilter};
+
+        let LocalAddresses { regular, .. } = LocalAddresses::new();
+        let Some(&target) = regular.first() else {
+            return; // no non-loopback interface: nothing to exclude
+        };
+        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(0u64);
+        let plain = EndpointInner::bind(default_options(&mut rng)).await.unwrap();
+        assert!(plain.ip_addrs().get().iter().any(|a| a.addr.ip() == target));
+
+        let mut opts = default_options(&mut rng);
+        opts.exclude_local_ips = Some(LocalIpFilter(Arc::new(move |ip| ip == target)));
+        let sock = EndpointInner::bind(opts).await.unwrap();
+        let addrs = sock.ip_addrs().get();
+        assert!(!addrs.is_empty());
+        assert!(addrs.iter().all(|a| a.addr.ip() != target), "{addrs:?}");
+    }
+
     /// Creates a new [`noq::Endpoint`] hooked up to a [`Socket`].
     ///
     /// This is without involving [`crate::endpoint::Endpoint`].  The socket will accept
@@ -2596,6 +2653,7 @@ mod tests {
             metrics: Default::default(),
             hooks: Default::default(),
             path_selector: Arc::new(BiasedRttPathSelector::default()),
+            exclude_local_ips: None,
             portmapper_config: Default::default(),
             net_report_config: Default::default(),
             static_config,
