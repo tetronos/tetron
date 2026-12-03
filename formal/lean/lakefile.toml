@@ -1,0 +1,5 @@
+name = "tetron_formal"
+defaultTargets = ["TetronFormal"]
+
+[[lean_lib]]
+name = "TetronFormal"
