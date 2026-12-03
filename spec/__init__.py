@@ -1,4 +1,4 @@
-from . import addressing, branding, cli, constraints, core, membership, security, windows
+from . import addressing, branding, cli, constraints, core, formal, membership, security, windows
 
 __all__ = [
     "core",
@@ -9,4 +9,5 @@ __all__ = [
     "security",
     "constraints",
     "windows",
+    "formal",
 ]
