@@ -3,10 +3,13 @@ import TetronFormal.Addressing
 /-!
 # Model of `resolve_ip_tiebreak` (`src/membership.rs`)
 
-`resolve_ip_tiebreak` sorts the roster by identity, then re-seats every member
-through `assign_ip` into a fresh list. A member `assign_ip` can not place keeps
-its stored address: it joins the list if that address is free, otherwise it is
-returned separately (`unplaced`, SUBNET-019).
+`resolve_ip_tiebreak` sorts the roster by identity, then works in two passes
+(IP-TIEBREAK-001). The keep pass keeps a member as stored when its address is
+the one its collision index derives, a usable host address of the subnet, and
+not already kept by a lower identity. The re-seat pass places the remaining
+members through `assign_ip`, lowest identity first; a member `assign_ip` can
+not place keeps its stored address: it joins the list if that address is free,
+otherwise it is returned separately (`unplaced`, SUBNET-019).
 
 The model takes the roster already sorted by identity (identities are numbers
 in that order) and assumes identities are distinct. `hash id index` is the
@@ -23,8 +26,23 @@ structure Entry where
 
 def Entry.toMember (e : Entry) : Member := { id := e.id, ip := e.ip }
 
-/-- The loop of `resolve_ip_tiebreak` over identity-sorted members. Returns
-`(placed, unplaced)`; Rust returns `placed ++ unplaced`. -/
+/-- The stored assignment is valid: the address its collision index derives,
+and a usable host address of the subnet. -/
+def validStored (hash : Nat → Nat → BitVec 32) (base p : BitVec 32) (e : Entry) : Bool :=
+  e.ip == deriveIp (hash e.id e.idx) base p && isUsableHost base p e.ip
+
+/-- The keep pass: `(kept, reseat)`. -/
+def keepGo (hash : Nat → Nat → BitVec 32) (base p : BitVec 32) :
+    List Entry → List Entry → List Entry → List Entry × List Entry
+  | kept, reseat, [] => (kept, reseat)
+  | kept, reseat, m :: rest =>
+    if validStored hash base p m && !kept.any (·.ip == m.ip) then
+      keepGo hash base p (kept ++ [m]) reseat rest
+    else
+      keepGo hash base p kept (reseat ++ [m]) rest
+
+/-- The re-seat pass of `resolve_ip_tiebreak`, starting from the kept members.
+Returns `(placed, unplaced)`; Rust returns `placed ++ unplaced`. -/
 def tiebreakGo (hash : Nat → Nat → BitVec 32) (base p : BitVec 32) :
     List Entry → List Entry → List Entry → List Entry × List Entry
   | placed, unplaced, [] => (placed, unplaced)
@@ -39,7 +57,76 @@ def tiebreakGo (hash : Nat → Nat → BitVec 32) (base p : BitVec 32) :
 
 def tiebreak (hash : Nat → Nat → BitVec 32) (base p : BitVec 32) (sorted : List Entry) :
     List Entry × List Entry :=
-  tiebreakGo hash base p [] [] sorted
+  let (kept, reseat) := keepGo hash base p [] [] sorted
+  tiebreakGo hash base p kept [] reseat
+
+/-! ## The keep pass -/
+
+theorem keepGo_perm (hash : Nat → Nat → BitVec 32) (base p : BitVec 32) :
+    ∀ (rest kept reseat : List Entry),
+      ((keepGo hash base p kept reseat rest).1 ++ (keepGo hash base p kept reseat rest).2).Perm
+        (kept ++ reseat ++ rest) := by
+  intro rest
+  induction rest with
+  | nil => intro kept reseat; simp [keepGo]
+  | cons m rest ih =>
+    intro kept reseat
+    simp only [keepGo]
+    split
+    · refine (ih _ _).trans ?_
+      simp only [List.append_assoc, List.singleton_append]
+      exact List.Perm.append_left kept (List.perm_middle.symm)
+    · refine (ih _ _).trans ?_
+      simp [List.append_assoc]
+
+theorem keepGo_kept_nodup (hash : Nat → Nat → BitVec 32) (base p : BitVec 32) :
+    ∀ (rest kept reseat : List Entry), (kept.map (·.ip)).Nodup →
+      ((keepGo hash base p kept reseat rest).1.map (·.ip)).Nodup := by
+  intro rest
+  induction rest with
+  | nil => intro kept reseat h; simpa [keepGo] using h
+  | cons m rest ih =>
+    intro kept reseat h
+    simp only [keepGo]
+    split
+    · rename_i hc
+      apply ih
+      rw [List.map_append, List.nodup_append]
+      refine ⟨h, by simp, ?_⟩
+      intro a ha b hb
+      simp at hb
+      subst hb
+      intro hab
+      obtain ⟨q, hq, hqip⟩ := List.mem_map.mp ha
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+      have := List.any_eq_false.mp hc.2 q hq
+      simp_all
+    · exact ih _ _ h
+
+/-- A roster whose members are all valid and on distinct addresses is kept
+whole by the keep pass. -/
+theorem keepGo_keeps_valid (hash : Nat → Nat → BitVec 32) (base p : BitVec 32) :
+    ∀ (rest kept : List Entry),
+      (∀ m ∈ rest, validStored hash base p m = true) →
+      ((kept ++ rest).map (·.ip)).Nodup →
+      keepGo hash base p kept [] rest = (kept ++ rest, []) := by
+  intro rest
+  induction rest with
+  | nil => intro kept _ _; simp [keepGo]
+  | cons m rest ih =>
+    intro kept hv hn
+    simp only [keepGo]
+    have hm : validStored hash base p m = true := hv m (List.mem_cons_self)
+    have hfree : kept.any (·.ip == m.ip) = false := by
+      apply List.any_eq_false.mpr
+      intro q hq hqm
+      rw [List.map_append, List.nodup_append] at hn
+      have := hn.2.2 q.ip (List.mem_map_of_mem hq) m.ip (by simp)
+      simp_all
+    simp only [hm, hfree, Bool.not_false, Bool.and_self, ite_true]
+    have := ih (kept ++ [m]) (fun x hx => hv x (List.mem_cons_of_mem _ hx))
+      (by simpa [List.append_assoc] using hn)
+    simpa [List.append_assoc] using this
 
 /-! ## No duplicate addresses among placed members -/
 
@@ -114,8 +201,18 @@ the tiebreak places share an address (valid prefix or not, full subnet or
 not). Members it can not place are returned separately, never dropped. -/
 theorem tiebreak_nodup (hash : Nat → Nat → BitVec 32) (base p : BitVec 32) (sorted : List Entry)
     (hids : (sorted.map (·.id)).Nodup) :
-    ((tiebreak hash base p sorted).1.map (·.ip)).Nodup :=
-  tiebreakGo_nodup hash base p sorted [] [] (by simp) hids (by simp)
+    ((tiebreak hash base p sorted).1.map (·.ip)).Nodup := by
+  unfold tiebreak
+  have hperm := keepGo_perm hash base p sorted [] []
+  simp only [List.nil_append, List.append_nil] at hperm
+  have hids' : (((keepGo hash base p [] [] sorted).1 ++ (keepGo hash base p [] [] sorted).2).map
+      (·.id)).Nodup := (hperm.map _).nodup_iff.mpr hids
+  rw [List.map_append, List.nodup_append] at hids'
+  apply tiebreakGo_nodup
+  · exact keepGo_kept_nodup hash base p sorted [] [] (by simp)
+  · exact hids'.2.1
+  · intro m hm q hq hqm
+    exact hids'.2.2 q.id (List.mem_map_of_mem hq) m.id (List.mem_map_of_mem hm) hqm
 
 theorem tiebreakGo_length (hash : Nat → Nat → BitVec 32) (base p : BitVec 32) :
     ∀ (rest placed unplaced : List Entry),
@@ -137,15 +234,31 @@ theorem tiebreak_keeps_all (hash : Nat → Nat → BitVec 32) (base p : BitVec 3
     (sorted : List Entry) :
     (tiebreak hash base p sorted).1.length + (tiebreak hash base p sorted).2.length =
       sorted.length := by
-  simpa [tiebreak] using tiebreakGo_length hash base p sorted [] []
+  have hp := (keepGo_perm hash base p sorted [] []).length_eq
+  unfold tiebreak
+  rcases h : keepGo hash base p [] [] sorted with ⟨kept, reseat⟩
+  rw [h] at hp
+  simp only
+  rw [tiebreakGo_length]
+  simp at hp ⊢
+  omega
 
-/-! ## Not stable under admission order
+/-- IP-TIEBREAK-001: a roster whose members all hold valid stored assignments
+on distinct addresses comes back exactly as it was, whatever order the
+members were admitted in. -/
+theorem tiebreak_stable (hash : Nat → Nat → BitVec 32) (base p : BitVec 32) (sorted : List Entry)
+    (hv : ∀ m ∈ sorted, validStored hash base p m = true) (hn : (sorted.map (·.ip)).Nodup) :
+    tiebreak hash base p sorted = (sorted, []) := by
+  unfold tiebreak
+  rw [show keepGo hash base p [] [] sorted = (sorted, []) by
+    simpa using keepGo_keeps_valid hash base p sorted [] hv (by simpa using hn)]
+  simp [tiebreakGo]
+
+/-! ## Worked example: admission order no longer matters
 
 Two identities whose index-0 addresses collide. When the higher identity is
-admitted first it gets index 0 and the lower one index 1. The tiebreak
-re-seats from scratch in identity order and swaps them, although that roster
-was valid and free of duplicates. A node never updates its own address from
-the roster, so each of the two keeps the address it was admitted with. -/
+admitted first it gets index 0 and the lower one index 1. The tiebreak keeps
+that valid roster as it is (before IP-TIEBREAK-001 it swapped the two). -/
 
 /-- Hashes for identities 1 (lower) and 2 (higher): both land on host 60 at
 index 0, on host 119 at index 1. -/
@@ -167,8 +280,15 @@ theorem admittedHigherFirst_eq :
       [{ id := 1, ip := 0x0a580077#32, idx := 1 }, { id := 2, ip := 0x0a58003c#32, idx := 0 }] := by
   decide
 
-theorem tiebreak_swaps_admitted_roster :
-    tiebreak collidingHash net24 24#32 admittedHigherFirst =
+theorem tiebreak_keeps_admitted_roster :
+    tiebreak collidingHash net24 24#32 admittedHigherFirst = (admittedHigherFirst, []) := by
+  decide
+
+/-- Two members on one valid address: the lower identity keeps it, the higher
+one is re-seated to index 1. -/
+theorem tiebreak_duplicate_lower_keeps :
+    tiebreak collidingHash net24 24#32
+        [{ id := 1, ip := 0x0a58003c#32, idx := 0 }, { id := 2, ip := 0x0a58003c#32, idx := 0 }] =
       ([{ id := 1, ip := 0x0a58003c#32, idx := 0 }, { id := 2, ip := 0x0a580077#32, idx := 1 }], []) := by
   decide
 

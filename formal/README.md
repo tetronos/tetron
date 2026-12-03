@@ -59,25 +59,29 @@ pre-SUBNET-017 shift in the mask, makes the build fail.
 
 ## What the tiebreak model shows
 
-`TetronFormal/Tiebreak.lean` models `resolve_ip_tiebreak` on an
-identity-sorted roster with distinct identities.
+`TetronFormal/Tiebreak.lean` models `resolve_ip_tiebreak` (IP-TIEBREAK-001)
+on an identity-sorted roster with distinct identities: a keep pass that keeps
+each member whose stored address is the one its collision index derives, a
+usable host address, and not already kept by a lower identity; then a
+re-seat pass through `assign_ip` for the rest.
 
 Proved:
 
 - no two members the tiebreak places share an address, for any roster and any
   prefix, full subnet or not;
-- no member is dropped: placed plus unplaced is the whole roster.
+- no member is dropped: placed plus unplaced is the whole roster;
+- stability: a roster whose members all hold valid assignments on distinct
+  addresses comes back exactly as it was, whatever order the members were
+  admitted in.
 
-Counterexample: the tiebreak is not stable under admission order. Two
-identities whose index-0 addresses collide, the higher one admitted first,
-form a valid roster without duplicates; the tiebreak re-seats both from
-scratch in identity order and swaps their addresses
-(`tiebreak_swaps_admitted_roster`). A node does not take its own address from
-the roster, so whether this breaks traffic depends on which nodes apply a
-re-seated roster.
+Worked examples: the admission-order case (the higher of two colliding
+identities admitted first), which the tiebreak swapped before
+IP-TIEBREAK-001, is now kept as is; of two members on one valid address the
+lower identity keeps it and the higher is re-seated.
 
-Mutation checked: keeping a stored address without checking that it is free
-makes `tiebreak_nodup` fail.
+Mutation checked: a keep pass that keeps nothing (the old behavior) breaks
+the stability proofs; one that skips the free-address check breaks the
+no-duplicates proof.
 
 ## Differential testing
 
@@ -96,7 +100,7 @@ and compares its result with the model's as a sorted list of
 `(identity, address, index)`. On the Rust side alone it also requires that the
 result does not depend on input order and that applying the tiebreak twice
 changes nothing. It reports how many admission-built rosters the tiebreak
-changed.
+changed; after IP-TIEBREAK-001 that count is expected to be 0.
 
 Negative controls: an off-by-one in the collision-index suffix fed to the
 hash, and placing an identity as if it were not already a member, both
