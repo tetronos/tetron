@@ -1,7 +1,7 @@
 name: Formal
 
 # FORMAL-005: machine-checked models (formal/) and the differential test that
-# ties them to the Rust code. Separate from ci.yml so core never depends on a
+# ties them to the Rust code. FORMAL-007: Kani bounded proofs of src/packet.rs. Separate from ci.yml so core never depends on a
 # Lean toolchain.
 on:
   push:
@@ -11,6 +11,7 @@ on:
       - "formal/**"
       - "src/addressing.rs"
       - "src/membership.rs"
+      - "src/packet.rs"
       - "tests/formal_drt_addressing.rs"
       - ".github/workflows/formal.yml"
   pull_request:
@@ -18,6 +19,7 @@ on:
       - "formal/**"
       - "src/addressing.rs"
       - "src/membership.rs"
+      - "src/packet.rs"
       - "tests/formal_drt_addressing.rs"
       - ".github/workflows/formal.yml"
   workflow_dispatch:
@@ -57,3 +59,15 @@ jobs:
           TETRON_DRT_CASES: "200000"
           TETRON_DRT_TIEBREAK_CASES: "50000"
         run: formal/drt.sh
+
+  kani:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # Kani pins its own Rust toolchain and CBMC; the action installs both.
+      - name: Kani proofs (src/packet.rs)
+        uses: model-checking/kani-github-action@v1
+        with:
+          kani-version: "0.68.0"
+          working-directory: formal/kani
