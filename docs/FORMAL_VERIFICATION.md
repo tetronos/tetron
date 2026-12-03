@@ -1,6 +1,6 @@
 # Formal verification of tetron
 
-Parts of tetron core are backed by machine-checked proofs written in [Lean 4](https://lean-lang.org). A proof here is not a test that passed on some inputs: it is a theorem that the Lean kernel has checked for every input. This page says exactly what is proved, what is only tested, and what is not covered. Every claim names the theorem or test behind it, and everything lives in [`formal/`](../formal/README.md), so it can be re-checked by anyone (requirements FORMAL-001 to FORMAL-006 in `spec/formal.py`).
+Parts of tetron core are backed by machine-checked proofs written in [Lean 4](https://lean-lang.org). A proof here is not a test that passed on some inputs: it is a theorem that the Lean kernel has checked for every input. This page says exactly what is proved, what is only tested, and what is not covered. Every claim names the theorem or test behind it, and everything lives in [`formal/`](../formal/README.md), so it can be re-checked by anyone (the FORMAL-* requirements in `spec/formal.py`). New to proofs? [About Lean](https://tetronos.github.io/tetron/Tetron_AboutLean.html) explains how they work.
 
 ## What is proved
 
@@ -38,23 +38,19 @@ The [`Formal` workflow](../.github/workflows/formal.yml) re-checks every proof a
 
 A proof is as trustworthy as the checker and the axioms it rests on. `formal/check.sh` fails if any theorem depends on `sorry` (an unfinished proof) or on an axiom outside this list: Lean's standard `propext`, `Classical.choice` and `Quot.sound`, and the certificate check of `bv_decide`. `bv_decide` proves bit-vector facts with a SAT solver and has Lean check the solver's certificate with compiled code, which adds the Lean compiler to the trusted base ([Lean `bv_decide` documentation](https://lean-lang.org/doc/api/Lean/Elab/Tactic/BVDecide.html)). The Z3 scripts in `formal/z3` were used for exploration and back no claim on this page.
 
-## What the proofs found
+## When a proof fails
 
-Writing these models found real defects, each fixed through the normal requirement-first workflow:
-
-- `tetron create --subnet` accepted /0, /30, /31 and /32. In /31 and /32 members got addresses outside their own subnet, /30 had room for one member, /0 gave every member the same address, and admitting a member into a full subnet hung. Fixed in 0.15.11 (SUBNET-016, SUBNET-017, SUBNET-019).
-- A member could be given its subnet's broadcast address (in the default /24, for about one new member in 256), which other members can not reach. Fixed in 0.15.11 (SUBNET-018).
-- The roster tiebreak could swap the addresses of two members whose addresses collided at join time when the later one had the lower identity, while each node keeps the address it was admitted with. Fixed after 0.15.11 (IP-TIEBREAK-001). The swap was found in the model and in the code; it was not observed on a live network.
+A property that can not be proved points either at a defect in the code or at a gap in the model. A defect is fixed like any other change in tetron: a requirement in `spec/`, tests that fail before the fix and pass after it, and an entry in the changelog. The model is then updated so the property is proved for the fixed code, and from then on CI keeps it proved.
 
 ## Running it
 
 ```sh
 # Lean 4 via elan: https://github.com/leanprover/elan
 formal/check.sh    # build every proof, audit axioms
-formal/drt.sh      # differential test, 1,000,000 address cases and 200,000 tiebreak cases by default
+formal/drt.sh      # differential test against the real code
 ```
 
-`formal/drt.sh` reads `TETRON_DRT_CASES`, `TETRON_DRT_TIEBREAK_CASES` and `TETRON_DRT_SEED`. See [`formal/README.md`](../formal/README.md) for the layout.
+`formal/drt.sh` reads `TETRON_DRT_CASES`, `TETRON_DRT_TIEBREAK_CASES` and `TETRON_DRT_SEED` to size and seed a run. See [`formal/README.md`](../formal/README.md) for the layout.
 
 ## References
 
