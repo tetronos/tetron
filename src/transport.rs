@@ -83,6 +83,12 @@ pub fn negotiated_key_exchange(conn: &Connection) -> Option<String> {
     data.negotiated_key_exchange_group.map(|g| format!("{g:?}"))
 }
 
+/// PQ-KX-003: whether a negotiated group name (rustls naming) is post-quantum:
+/// any ML-KEM group, hybrid or pure.
+pub fn is_post_quantum_group(group: &str) -> bool {
+    group.contains("MLKEM")
+}
+
 /// PQ-KX-002: daemon-wide key exchange policy (`tetron config set
 /// key-exchange`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -892,5 +898,22 @@ mod tests {
         let new = pq_test_endpoint(true).await;
         assert!(pq_link_works(&strict, &new).await);
         assert!(pq_link_works(&new, &strict).await);
+    }
+
+    // --- PQ-KX-003: post-quantum group classification ---
+
+    #[test]
+    fn pq_kx_003_post_quantum_group_classification() {
+        for g in [
+            HYBRID_KX_GROUP,
+            "secp256r1MLKEM768",
+            "MLKEM768",
+            "MLKEM1024",
+        ] {
+            assert!(is_post_quantum_group(g), "{g}");
+        }
+        for g in ["X25519", "secp256r1", "secp384r1", "NamedGroup(0x1234)", ""] {
+            assert!(!is_post_quantum_group(g), "{g}");
+        }
     }
 }

@@ -407,6 +407,8 @@ impl MeshManager {
             max_datagram_size: conn.max_datagram_size().map(|sz| sz as u64),
             paths: candidates,
             via_detail,
+            // PQ-KX-003
+            key_exchange: crate::transport::negotiated_key_exchange(conn),
         }
     }
 }

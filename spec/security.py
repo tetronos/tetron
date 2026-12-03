@@ -2481,3 +2481,27 @@ class KeyExchangePolicySetting(Requirement):
     """
     req_id = "PQ-KX-002"
 
+
+class KeyExchangeInStatus(Requirement):
+    """REQUIREMENT-ID: PQ-KX-003
+
+    Depends on PQ-KX-001. Independent of PQ-KX-002.
+
+    An operator needs to see whether a peer connection is post-quantum,
+    both to verify PQ-KX-001 and to know when a fleet is ready for
+    `key-exchange hybrid-only` (PQ-KX-002).
+
+    **The change:** `ConnectionInfo` (tetron-proto IPC) gains
+    `key_exchange: Option<String>`, the negotiated TLS group name read from
+    the connection's handshake data in `gather_conn_info` (for example
+    `X25519MLKEM768` or `X25519`), `#[serde(default)]` so an older daemon's
+    response still decodes. Plain `tetron status` gains a `pq` column per
+    connected peer: `yes` for a hybrid post-quantum group, `no` otherwise,
+    blank for the local node and offline peers. `--json` carries the group
+    name. Classification is the pure `transport::is_post_quantum_group`.
+
+    **Tests:** unit tests of the group-name and `pq` cell classification;
+    a msgpack decode test showing an older `ConnectionInfo` without the
+    field still decodes.
+    """
+    req_id = "PQ-KX-003"
