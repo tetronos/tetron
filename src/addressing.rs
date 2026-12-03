@@ -47,12 +47,10 @@ pub fn subnet_change_warning(chosen: Subnet, live: Subnet) -> Option<String> {
 }
 
 /// Host-bit mask for a prefix length: the low `32 - prefix` bits set.
+/// A right shift of `u32::MAX` keeps the shift amount below 32 for every
+/// prefix, so /0 yields all ones (SUBNET-017) instead of overflowing.
 pub fn subnet_host_mask(prefix: u8) -> u32 {
-    if prefix >= 32 {
-        0
-    } else {
-        (1u32 << (32 - prefix)) - 1
-    }
+    if prefix >= 32 { 0 } else { u32::MAX >> prefix }
 }
 
 /// Dotted-quad netmask for a prefix length (e.g. /10 -> 255.192.0.0).
@@ -172,6 +170,30 @@ pub fn parse_cidr(s: &str) -> Result<Subnet> {
     Ok((base, prefix))
 }
 
+/// Longest prefix a new overlay subnet may have (SUBNET-016). A /30 leaves a
+/// single usable address once network, gateway and broadcast are reserved;
+/// /31 and /32 leave none.
+pub const MAX_OVERLAY_PREFIX: u8 = 29;
+
+/// Parses a subnet chosen for a new network (`create --subnet`,
+/// `config set subnet`) and bounds its prefix to `1..=MAX_OVERLAY_PREFIX`
+/// (SUBNET-016). [`parse_cidr`] stays lenient because it also decodes saved
+/// configs and signed rosters.
+pub fn parse_overlay_subnet(s: &str) -> Result<Subnet> {
+    let subnet = parse_cidr(s)?;
+    let prefix = subnet.1;
+    anyhow::ensure!(
+        prefix != 0,
+        "subnet prefix must be /1 to /{MAX_OVERLAY_PREFIX}; a /0 would cover every IPv4 address"
+    );
+    anyhow::ensure!(
+        prefix <= MAX_OVERLAY_PREFIX,
+        "subnet prefix must be /1 to /{MAX_OVERLAY_PREFIX}; a /{prefix} has no room for members \
+         once the network, gateway and broadcast addresses are reserved"
+    );
+    Ok(subnet)
+}
+
 /// Serde helper (de)serializing `Option<Subnet>` as an optional CIDR string
 /// (e.g. `"10.88.0.0/16"`). Keeps the on-disk (TOML) and on-wire (msgpack)
 /// forms uniform and human-readable, and sidesteps TOML's ban on heterogeneous
@@ -236,20 +258,60 @@ pub fn derive_ip_with_index(identity: &EndpointId, index: u32, subnet: Subnet) -
     Ipv4Addr::from(base | host_bits)
 }
 
+/// Probes per usable host address before [`assign_ip`] gives up (SUBNET-019).
+/// With one free address among `n`, missing it in `64 * n` uniform probes has
+/// probability about e^-64.
+const ASSIGN_IP_PROBES_PER_ADDRESS: u64 = 64;
+
+/// Upper bound on [`assign_ip`]'s probes, whatever the subnet size.
+const ASSIGN_IP_MAX_PROBES: u64 = 1 << 20;
+
 /// Finds the lowest collision index whose derived IPv4 is free in `members`.
 ///
 /// An IP is considered free if no *different* identity holds it — a re-add of
-/// the same identity at its existing index is always accepted. Returns the
-/// `(ip, index)` pair that should be stored in `Member.ip` / `Member.collision_index`.
-pub fn assign_ip(members: &MemberList, identity: &EndpointId, subnet: Subnet) -> (Ipv4Addr, u32) {
-    let mut index = 0u32;
-    loop {
+/// the same identity at its existing index is always accepted. The subnet's
+/// broadcast address is never assigned (SUBNET-018): peers can not reach it.
+/// Returns the `(ip, index)` pair that should be stored in `Member.ip` /
+/// `Member.collision_index`, or an error when the subnet is full or no free
+/// address turned up within the probe bound (SUBNET-019).
+pub fn assign_ip(
+    members: &MemberList,
+    identity: &EndpointId,
+    subnet: Subnet,
+) -> Result<(Ipv4Addr, u32)> {
+    let (base_addr, prefix) = subnet;
+    let mask = subnet_host_mask(prefix);
+    let base = u32::from(base_addr) & !mask;
+    let broadcast = Ipv4Addr::from(base | mask);
+    // Usable host parts are 2..mask (0 network, 1 gateway, mask broadcast).
+    let usable = u64::from(mask).saturating_sub(2);
+    let held = members
+        .all()
+        .iter()
+        .filter(|m| m.identity != *identity && ip_in_subnet(m.ip, subnet))
+        .filter(|m| {
+            let host = u32::from(m.ip) & mask;
+            host >= 2 && host < mask
+        })
+        .count() as u64;
+    anyhow::ensure!(
+        held < usable,
+        "overlay subnet {base_addr}/{prefix} is full ({usable} usable addresses)"
+    );
+    let probes = usable
+        .saturating_mul(ASSIGN_IP_PROBES_PER_ADDRESS)
+        .min(ASSIGN_IP_MAX_PROBES) as u32;
+    for index in 0..probes {
         let ip = derive_ip_with_index(identity, index, subnet);
+        if ip == broadcast {
+            continue;
+        }
         match members.get_by_ip(ip) {
-            Some(existing) if existing.identity != *identity => index += 1,
-            _ => return (ip, index),
+            Some(existing) if existing.identity != *identity => continue,
+            _ => return Ok((ip, index)),
         }
     }
+    anyhow::bail!("no free address in overlay subnet {base_addr}/{prefix} after {probes} attempts")
 }
 
 /// Derives a stable, per-network IPv6 address from an [`EndpointId`] in the
@@ -501,7 +563,7 @@ mod tests {
 
         // Add `a` to the list at its index-0 IP.
         let mut list = crate::membership::MemberList::new();
-        let (assigned_a, idx_a) = assign_ip(&list, &a, default_subnet());
+        let (assigned_a, idx_a) = assign_ip(&list, &a, default_subnet()).unwrap();
         assert_eq!(idx_a, 0, "first peer always gets index 0");
         assert_eq!(assigned_a, ip0);
         list.add(Member {
@@ -516,7 +578,7 @@ mod tests {
         .unwrap();
 
         // Now assign_ip for `b` must rotate to index >= 1.
-        let (ip_b, idx_b) = assign_ip(&list, &b, default_subnet());
+        let (ip_b, idx_b) = assign_ip(&list, &b, default_subnet()).unwrap();
         assert!(idx_b >= 1, "colliding identity must rotate to index >= 1");
         assert_ne!(ip_b, ip0, "rotated IP must differ from the occupied slot");
         assert_eq!(
@@ -645,7 +707,7 @@ mod tests {
         let mut list = crate::membership::MemberList::new();
         for &s in seeds {
             let id = test_id(s);
-            let (ip, idx) = assign_ip(&list, &id, subnet);
+            let (ip, idx) = assign_ip(&list, &id, subnet).unwrap();
             list.add(Member {
                 identity: id,
                 ip,
@@ -703,5 +765,118 @@ mod tests {
         let not_yet_a_member = test_id(99);
         const OTHER: Subnet = (Ipv4Addr::new(10, 99, 0, 0), 24);
         assert!(validate_subnet_matches_roster(OTHER, members.all(), &not_yet_a_member).is_ok());
+    }
+
+    fn member_at(identity: EndpointId, ip: Ipv4Addr, collision_index: u32) -> Member {
+        Member {
+            identity,
+            ip,
+            is_coordinator: false,
+            hostname: None,
+            collision_index,
+            last_seen: None,
+            veilid_node_id: None,
+        }
+    }
+
+    /// Identity built from a u32, for searching the hash space.
+    fn wide_id(i: u32) -> EndpointId {
+        let mut key_bytes = [0u8; 32];
+        key_bytes[..4].copy_from_slice(&i.to_le_bytes());
+        iroh::SecretKey::from(key_bytes).public()
+    }
+
+    /// Fills `subnet` through `assign_ip` with up to `n` distinct identities.
+    fn fill(subnet: Subnet, n: usize) -> crate::membership::MemberList {
+        let mut list = crate::membership::MemberList::new();
+        let mut i = 0u32;
+        while list.all().len() < n {
+            let id = wide_id(i);
+            i += 1;
+            let (ip, idx) = assign_ip(&list, &id, subnet).expect("subnet not yet full");
+            list.add(member_at(id, ip, idx)).unwrap();
+        }
+        list
+    }
+
+    // SUBNET-017
+    #[test]
+    fn subnet_host_mask_prefix_zero_is_all_ones() {
+        assert_eq!(subnet_host_mask(0), u32::MAX);
+        assert_eq!(subnet_netmask(0), Ipv4Addr::new(0, 0, 0, 0));
+        assert_eq!(subnet_host_mask(1), 0x7fff_ffff);
+        assert_eq!(subnet_host_mask(24), 0xff);
+        assert_eq!(subnet_host_mask(31), 1);
+        assert_eq!(subnet_host_mask(32), 0);
+    }
+
+    // SUBNET-016
+    #[test]
+    fn parse_overlay_subnet_bounds_prefix() {
+        for bad in ["10.0.0.0/0", "10.0.0.0/30", "10.0.0.0/31", "10.0.0.0/32"] {
+            assert!(parse_overlay_subnet(bad).is_err(), "{bad} must be rejected");
+            assert!(parse_cidr(bad).is_ok(), "{bad} must still parse leniently");
+        }
+        for good in ["10.0.0.0/1", "10.88.0.0/24", "10.88.0.0/29"] {
+            assert!(
+                parse_overlay_subnet(good).is_ok(),
+                "{good} must be accepted"
+            );
+        }
+        assert!(parse_overlay_subnet("garbage").is_err());
+    }
+
+    // SUBNET-018
+    #[test]
+    fn assign_ip_skips_broadcast() {
+        let subnet = default_subnet();
+        let broadcast = Ipv4Addr::from(u32::from(subnet.0) | subnet_host_mask(subnet.1));
+        let id = (0u32..100_000)
+            .map(wide_id)
+            .find(|id| derive_ip(id, subnet) == broadcast)
+            .expect("an identity hashing to the broadcast address within 100k");
+        let empty = crate::membership::MemberList::new();
+        let (ip, idx) = assign_ip(&empty, &id, subnet).unwrap();
+        assert_ne!(ip, broadcast);
+        assert!(idx >= 1);
+        assert_eq!(ip, derive_ip_with_index(&id, idx, subnet));
+        assert!(ip_in_subnet(ip, subnet));
+    }
+
+    // SUBNET-019
+    #[test]
+    fn assign_ip_errors_when_subnet_full() {
+        let subnet: Subnet = (Ipv4Addr::new(10, 66, 0, 0), 29);
+        // /29: host parts 2..=6 usable (0 network, 1 gateway, 7 broadcast).
+        let list = fill(subnet, 5);
+        for m in list.all() {
+            let host = u32::from(m.ip) & subnet_host_mask(29);
+            assert!((2..=6).contains(&host), "{} outside usable range", m.ip);
+        }
+        assert!(assign_ip(&list, &wide_id(999_999), subnet).is_err());
+        // A member already present is still placed (re-add of the same identity).
+        let existing = list.all()[0].identity;
+        assert!(assign_ip(&list, &existing, subnet).is_ok());
+    }
+
+    // SUBNET-019
+    #[test]
+    fn assign_ip_finds_last_free_address() {
+        let subnet: Subnet = (Ipv4Addr::new(10, 66, 0, 0), 29);
+        let list = fill(subnet, 4);
+        let (ip, _) = assign_ip(&list, &wide_id(999_999), subnet).unwrap();
+        assert!(list.get_by_ip(ip).is_none());
+    }
+
+    // SUBNET-019
+    #[test]
+    fn resolve_ip_tiebreak_keeps_unplaceable_member() {
+        let subnet: Subnet = (Ipv4Addr::new(10, 66, 0, 0), 29);
+        let placed: Vec<Member> = fill(subnet, 5).all().into_iter().cloned().collect();
+        let extra = member_at(wide_id(999_999), Ipv4Addr::new(10, 66, 0, 6), 0);
+        let mut input = placed.clone();
+        input.push(extra.clone());
+        let out = crate::membership::resolve_ip_tiebreak(input, subnet);
+        assert_eq!(out.len(), 6, "no member is dropped");
     }
 }

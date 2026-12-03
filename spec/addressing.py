@@ -2133,3 +2133,87 @@ class ForcedSubnetNotPersistedAsDefault(Requirement):
     Depends on SUBNET-COLLISION-001, SUBNET-COLLISION-002.
     """
     req_id = "SUBNET-COLLISION-003"
+
+
+class OverlayPrefixBounds(Requirement):
+    """REQUIREMENT-ID: SUBNET-016
+
+    A subnet chosen for a new network (`tetron create --subnet`, checked by
+    the CLI and again by the daemon, and `tetron config set subnet`) must have
+    a prefix length from 1 to 29 (`addressing::parse_overlay_subnet`).
+
+    - /31 and /32 have no host part above the reserved network and gateway
+      addresses: `derive_ip_with_index` bumps host parts 0 and 1 to 2 and 3,
+      which lie outside the subnet.
+    - /30 leaves a single usable address once the broadcast address is
+      excluded (SUBNET-018), so a second member can never be placed.
+    - /0 is rejected outright (see also SUBNET-017).
+    - `parse_cidr` itself stays lenient: it also decodes saved network
+      configs and signed rosters, and refusing there would stop an existing
+      install from loading. The bound applies only where a new subnet is
+      chosen.
+    - Test: `parse_overlay_subnet` rejects /0, /30, /31, /32 and accepts /1,
+      /24, /29; `parse_cidr` still accepts all of them.
+    """
+    req_id = "SUBNET-016"
+
+
+class HostMaskPrefixZero(Requirement):
+    """REQUIREMENT-ID: SUBNET-017
+
+    `subnet_host_mask(0)` returns all ones. Before, it computed
+    `1u32 << 32`, which panics in a debug build and yields mask 0 in a
+    release build, so every identity in a /0 network derived the same
+    address and `ip_in_subnet` rejected the node's own address.
+
+    - Test: `subnet_host_mask(0) == u32::MAX`, `subnet_netmask(0)` is
+      0.0.0.0, and the result for prefixes 1 to 32 is unchanged.
+    """
+    req_id = "SUBNET-017"
+
+
+class AssignIpSkipsBroadcast(Requirement):
+    """REQUIREMENT-ID: SUBNET-018
+
+    `assign_ip` never assigns the subnet's broadcast address (all host bits
+    set); a collision index that derives it is skipped like an occupied one.
+
+    - Why: every member's kernel installs a broadcast route for its overlay
+      subnet, so a peer whose overlay address is the broadcast address is
+      unreachable from the others (TCP connect fails with "Network is
+      unreachable", ping refuses without -b; verified on Linux in a network
+      namespace). Such a member was already broken.
+    - Compatibility: `derive_ip_with_index` and `validate_member` are
+      unchanged, so existing rosters, including members already at the
+      broadcast address, still validate. In a mixed-version network an older
+      node keeps such a member at the broadcast address, where it was already
+      unreachable, so no node is worse off.
+    - Applies through `resolve_ip_tiebreak` too, which re-seats members via
+      `assign_ip`.
+    - Test: an identity whose index 0 derives the broadcast address is
+      assigned a later index whose address is not the broadcast address.
+    """
+    req_id = "SUBNET-018"
+
+
+class AssignIpBounded(Requirement):
+    """REQUIREMENT-ID: SUBNET-019
+
+    `assign_ip` returns an error instead of looping forever when no address
+    can be placed. Before, its loop exited only on a free address, so
+    admitting a member into a full subnet (for example a third member of a
+    /30) hung the admission.
+
+    - Fails fast when other identities already hold every usable host
+      address (host parts 2 to broadcast - 1).
+    - Otherwise probes collision indices up to a bound (64 per usable
+      address, at most 2^20), then errors; with at least one free address
+      the chance of missing it is below e^-64.
+    - Admission (`validate_admission`) rejects the joiner with the error
+      message. `resolve_ip_tiebreak` keeps a member it can not re-seat at its
+      stored address and index.
+    - Test: a full /29 returns an error; a /29 with one free address finds it.
+
+    Depends on SUBNET-018.
+    """
+    req_id = "SUBNET-019"

@@ -135,7 +135,7 @@ pub fn config_set(cfg: &mut AppConfig, key: &str, value: &str, replace: bool) ->
                     entries.len() == 1,
                     "subnet takes a single CIDR, e.g. 10.88.0.0/16"
                 );
-                cfg.subnet = Some(crate::membership::parse_cidr(&entries[0])?);
+                cfg.subnet = Some(crate::membership::parse_overlay_subnet(&entries[0])?);
             }
         }
         ratelimit_key if ratelimit_key.starts_with("ratelimit.") => {

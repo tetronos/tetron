@@ -1384,7 +1384,7 @@ impl MeshManager {
             } => {
                 let parsed = match subnet
                     .as_deref()
-                    .map(crate::membership::parse_cidr)
+                    .map(crate::membership::parse_overlay_subnet)
                     .transpose()
                 {
                     Ok(s) => s,
