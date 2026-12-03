@@ -9,6 +9,7 @@ Machine-checked models of tetron core logic (the FORMAL-* requirements in `spec/
 - `check.sh` builds the Lean project and fails if any theorem depends on `sorry` or on an axiom outside the allowlist (`propext`, `Classical.choice`, `Quot.sound`, and the per-theorem `_native.bv_decide` certificate check).
 - `lean/TetronFormal/Drt.lean` builds the `tetron_drt` executable: the same model with a concrete FNV-1a identity hash, reading cases on stdin.
 - `drt.sh` runs the differential test `tests/formal_drt_addressing.rs` (ignored by default) against it.
+- `kani/` a crate that compiles `src/packet.rs` alone (by `#[path]`) so `cargo kani` checks its `mod kani_proofs` harnesses (FORMAL-007) without building the rest of tetron. Its Cargo.toml has its own empty `[workspace]`.
 - `z3/derive_ip_subnet_check.py` states the derivation properties as Z3 bit-vector formulas, as a fast first pass. It checks `derive_ip_with_index` alone, so its broadcast counterexamples are what `assign_ip` excludes.
 
 ## Running
@@ -18,6 +19,7 @@ Install Lean with elan (<https://github.com/leanprover/elan>), then:
 ```sh
 formal/check.sh
 formal/drt.sh
+(cd formal/kani && cargo kani)   # Kani: https://model-checking.github.io/kani/install-guide.html
 cd formal/z3 && uv run --with z3-solver python3 -I derive_ip_subnet_check.py
 ```
 
@@ -58,6 +60,15 @@ The proofs are about the model, so `drt.sh` checks the model against the real co
 The tiebreak test (sized by `TETRON_DRT_TIEBREAK_CASES`) gives the real `resolve_ip_tiebreak` shuffled rosters, built by real admissions in random order or arbitrary (random, out-of-subnet and duplicate addresses), and compares its result with the model's as a sorted list of `(identity, address, index)`. On the Rust side alone it also requires that the result does not depend on input order and that applying the tiebreak twice changes nothing. It reports how many admission-built rosters the tiebreak changed, which should be 0.
 
 Negative controls: an off-by-one in the collision-index suffix fed to the hash, and placing an identity as if it were not already a member, both produce mismatches. Skipping `assign_ip`'s full check does not: on a full subnet the probing loop returns the same error, because every usable address is held (this relies on `MemberList` refusing duplicate addresses; the full check is a fast path, not a change in behavior).
+
+## What the Kani harnesses show
+
+`src/packet.rs`'s `mod kani_proofs` (compiled only under `cfg(kani)`):
+
+- `parse_packet_info_any_input`: for every input of 0 to 80 bytes, `parse_packet_info` does not panic or overflow; a parsed IPv4 packet is at least 20 bytes with IHL of at least 5 and a header that fits, a parsed IPv6 packet is at least 40 bytes, and the addresses match the version; nothing else parses.
+- `ip_checksum_any_input`: for every input of 0 to 64 bytes, `ip_checksum` does not panic or overflow. Its value is covered by the unit test `ip_checksum_matches_a_known_good_real_world_header`.
+
+The harnesses check the real code, so there is no model to keep in step; changing these functions only requires the harnesses to stay green.
 
 ## Trust
 

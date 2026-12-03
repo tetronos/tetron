@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Bounded proofs (Kani) that packet parsing and the IPv4 header checksum never panic or overflow on any input up to 80 and 64 bytes, checked on the real Rust code. See `docs/FORMAL_VERIFICATION.md`.
+
 ## [0.15.14] - 2026-12-10
 
 ### Fixed

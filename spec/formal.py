@@ -123,3 +123,32 @@ class FormalVerificationDoc(Requirement):
     Depends on FORMAL-002, FORMAL-003, FORMAL-004.
     """
     req_id = "FORMAL-006"
+
+
+class FormalPacketKani(Requirement):
+    """REQUIREMENT-ID: FORMAL-007
+
+    `src/packet.rs` handles bytes from the TUN device and from remote peers,
+    and the daemon aborts on any panic, so its parsing entry points carry
+    Kani bounded proofs (`#[kani::proof]` harnesses in `mod kani_proofs`,
+    compiled only under `cfg(kani)`):
+
+    - `parse_packet_info`: for every input of 0 to 80 bytes (every offset the
+      parser reads, including a 60-byte IPv4 header plus the TCP flags byte),
+      no panic and no arithmetic overflow; a parsed IPv4 packet is at least
+      20 bytes, has IHL of at least 5 and a header that fits, and IPv4
+      source and destination addresses; a parsed IPv6 packet is at least 40
+      bytes with IPv6 addresses; nothing else parses.
+    - `ip_checksum`: for every input of 0 to 64 bytes (callers pass 20), no
+      panic and no arithmetic overflow. The value it computes is not proved;
+      it is tested against a known real-world header.
+
+    The bounds are what Kani checks exhaustively; beyond them these
+    properties are tested, not proved. The fragmenters and the IPv6
+    reassembler are not covered. `formal/kani` compiles `src/packet.rs`
+    alone (by path) so `cargo kani` does not build the rest of tetron; the
+    `Formal` workflow runs it on changes to `src/packet.rs` or `formal/`.
+
+    Depends on FORMAL-005.
+    """
+    req_id = "FORMAL-007"
