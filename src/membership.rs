@@ -690,10 +690,16 @@ pub fn validate_no_duplicate_ips(members: &[Member]) -> Result<()> {
 /// lowest identity keeps it; others re-roll to their next free index.
 ///
 /// Two coordinators can independently admit a fresh joiner at the same collision
-/// index, so a reconverged roster may carry duplicate IPs. Sorting by identity
-/// bytes and re-seating every member through [`assign_ip`] makes the resolution
-/// order independent of where the roster was assembled, so every node converges
-/// on the same address map.
+/// index, so a reconverged roster may carry duplicate IPs. Members are taken in
+/// identity-byte order, so the result depends only on the roster's content and
+/// every node converges on the same address map.
+///
+/// A member keeps its stored address and index when they are valid: the
+/// address is the one its index derives, a usable host address of the subnet,
+/// and not already kept by a lower identity (IP-TIEBREAK-001). Re-seating only
+/// the rest means a valid roster comes back unchanged, whatever order its
+/// members were admitted in. Nodes never take their own address from the
+/// roster, so moving a member that was validly placed would misroute it.
 ///
 /// A member that can not be re-seated (full subnet, SUBNET-019) keeps its
 /// stored address and index and stays in the result, so a saved roster never
@@ -702,8 +708,16 @@ pub fn validate_no_duplicate_ips(members: &[Member]) -> Result<()> {
 pub fn resolve_ip_tiebreak(mut members: Vec<Member>, subnet: Subnet) -> Vec<Member> {
     members.sort_by_key(|m| m.identity.as_bytes().to_owned());
     let mut list = MemberList::new();
+    let mut reseat = Vec::new();
+    for m in members {
+        if stored_assignment_valid(&m, subnet) && list.get_by_ip(m.ip).is_none() {
+            let _ = list.add(m);
+        } else {
+            reseat.push(m);
+        }
+    }
     let mut unplaced = Vec::new();
-    for mut m in members {
+    for mut m in reseat {
         match assign_ip(&list, &m.identity, subnet) {
             Ok((ip, idx)) => {
                 m.ip = ip;
@@ -723,6 +737,18 @@ pub fn resolve_ip_tiebreak(mut members: Vec<Member>, subnet: Subnet) -> Vec<Memb
     let mut out: Vec<Member> = list.all().into_iter().cloned().collect();
     out.extend(unplaced);
     out
+}
+
+/// IP-TIEBREAK-001: the member's stored address is the one its collision
+/// index derives and a usable host address of `subnet` (not the network,
+/// gateway or broadcast address, SUBNET-018).
+fn stored_assignment_valid(m: &Member, subnet: Subnet) -> bool {
+    let mask = subnet_host_mask(subnet.1);
+    let host = u32::from(m.ip) & mask;
+    m.ip == derive_ip_with_index(&m.identity, m.collision_index, subnet)
+        && ip_in_subnet(m.ip, subnet)
+        && host >= 2
+        && host < mask
 }
 
 /// Validates that `ip` lies inside `subnet`, excluding the reserved network
@@ -1987,6 +2013,122 @@ mod tests {
         assert_eq!(lo_m.ip, ip);
         assert_ne!(hi_m.ip, ip);
         assert!(validate_no_duplicate_ips(&resolved).is_ok());
+    }
+
+    // --- IP-TIEBREAK-001 ----------------------------------------------------
+
+    fn wide_id(i: u32) -> EndpointId {
+        let mut key_bytes = [0u8; 32];
+        key_bytes[..4].copy_from_slice(&i.to_le_bytes());
+        iroh::SecretKey::from(key_bytes).public()
+    }
+
+    /// Two identities whose index-0 addresses collide, as (lower, higher).
+    fn colliding_pair(subnet: Subnet) -> (EndpointId, EndpointId) {
+        let mut seen = std::collections::HashMap::new();
+        let (a, b) = (0u32..)
+            .find_map(|i| {
+                let x = wide_id(i);
+                seen.insert(derive_ip(&x, subnet), x).map(|y| (y, x))
+            })
+            .unwrap();
+        if a.as_bytes() < b.as_bytes() {
+            (a, b)
+        } else {
+            (b, a)
+        }
+    }
+
+    fn at(identity: EndpointId, ip: Ipv4Addr, collision_index: u32) -> Member {
+        Member {
+            identity,
+            ip,
+            is_coordinator: false,
+            hostname: None,
+            collision_index,
+            last_seen: None,
+            veilid_node_id: None,
+        }
+    }
+
+    fn assignments(members: &[Member]) -> Vec<(EndpointId, Ipv4Addr, u32)> {
+        let mut v: Vec<_> = members
+            .iter()
+            .map(|m| (m.identity, m.ip, m.collision_index))
+            .collect();
+        v.sort_by_key(|(id, _, _)| *id.as_bytes());
+        v
+    }
+
+    /// Admits `order` one by one through `assign_ip`, like sequential joins.
+    fn admitted(order: &[EndpointId], subnet: Subnet) -> Vec<Member> {
+        let mut list = MemberList::new();
+        for id in order {
+            let (ip, idx) = assign_ip(&list, id, subnet).unwrap();
+            list.add(at(*id, ip, idx)).unwrap();
+        }
+        list.all().into_iter().cloned().collect()
+    }
+
+    #[test]
+    fn tiebreak_keeps_roster_admitted_higher_identity_first() {
+        let subnet = default_subnet();
+        let (lo, hi) = colliding_pair(subnet);
+        let roster = admitted(&[hi, lo], subnet);
+        let resolved = resolve_ip_tiebreak(roster.clone(), subnet);
+        assert_eq!(assignments(&resolved), assignments(&roster));
+    }
+
+    #[test]
+    fn tiebreak_duplicate_valid_address_lower_identity_keeps_it() {
+        let subnet = default_subnet();
+        let (lo, hi) = colliding_pair(subnet);
+        let ip = derive_ip(&lo, subnet);
+        let resolved = resolve_ip_tiebreak(vec![at(hi, ip, 0), at(lo, ip, 0)], subnet);
+        let lo_m = resolved.iter().find(|m| m.identity == lo).unwrap();
+        let hi_m = resolved.iter().find(|m| m.identity == hi).unwrap();
+        assert_eq!((lo_m.ip, lo_m.collision_index), (ip, 0));
+        assert!(hi_m.collision_index >= 1);
+        assert_eq!(
+            hi_m.ip,
+            derive_ip_with_index(&hi, hi_m.collision_index, subnet)
+        );
+        assert!(validate_no_duplicate_ips(&resolved).is_ok());
+    }
+
+    #[test]
+    fn tiebreak_reseats_address_not_matching_its_index() {
+        let subnet = default_subnet();
+        let id = wide_id(7);
+        let wrong = derive_ip_with_index(&id, 3, subnet);
+        let resolved = resolve_ip_tiebreak(vec![at(id, wrong, 0)], subnet);
+        let (ip, idx) = assign_ip(&MemberList::new(), &id, subnet).unwrap();
+        assert_eq!(assignments(&resolved), vec![(id, ip, idx)]);
+    }
+
+    #[test]
+    fn tiebreak_is_idempotent_and_order_independent() {
+        let subnet: Subnet = (Ipv4Addr::new(10, 66, 0, 0), 27);
+        let ids: Vec<EndpointId> = (100..130).map(wide_id).collect();
+        // Admitted in an arbitrary order, then two members forced onto the
+        // same address and one given a stale index.
+        let mut roster = admitted(&ids[..20], subnet);
+        let shared = roster[0].ip;
+        roster[1].ip = shared;
+        roster[2].collision_index += 1;
+        for id in &ids[20..] {
+            roster.push(at(*id, Ipv4Addr::new(10, 66, 0, 5), 0));
+        }
+        let once = resolve_ip_tiebreak(roster.clone(), subnet);
+        let twice = resolve_ip_tiebreak(once.clone(), subnet);
+        assert_eq!(assignments(&once), assignments(&twice));
+        let mut reversed = roster.clone();
+        reversed.reverse();
+        assert_eq!(
+            assignments(&resolve_ip_tiebreak(reversed, subnet)),
+            assignments(&once)
+        );
+        assert_eq!(once.len(), roster.len());
     }
 
     // --- configurable subnet (SUBNET-003/004/005/007) ------------------------

@@ -2217,3 +2217,42 @@ class AssignIpBounded(Requirement):
     Depends on SUBNET-018.
     """
     req_id = "SUBNET-019"
+
+
+class TiebreakKeepsValidAssignments(Requirement):
+    """REQUIREMENT-ID: IP-TIEBREAK-001
+
+    `resolve_ip_tiebreak` (`membership.rs`, run by `reconverge_and_apply` on
+    every roster it applies) keeps each member's stored address and
+    collision index when they are valid, and re-seats only members that
+    need it.
+
+    - Before: it ignored stored assignments and re-seated every member from
+      collision index 0 in identity order. When the higher of two identities
+      whose index-0 addresses collide was admitted first (index 0) and the
+      lower one second (index 1), the tiebreak swapped their addresses in a
+      roster that was valid and free of duplicates. A node never takes its
+      own address from the roster (see PEER-IP-BIND-001's known limit), so a
+      swap in any node's view misroutes both members. Found with a formal
+      model of the function; the swap was not reproduced on live VMs, where
+      the tiebreaking apply path was not reached with a changed roster.
+    - Now, in identity order (deterministic from the signed roster on every
+      node): a member is kept as stored when its address equals
+      `derive_ip_with_index(identity, collision_index)`, is a usable host
+      address of the subnet (not network, gateway or broadcast), and is not
+      already kept by a lower identity. The remaining members are then
+      re-seated through `assign_ip`, lowest identity first; one `assign_ip`
+      can not place keeps its stored address as before (SUBNET-019).
+    - Consequences: a valid roster without duplicates is returned unchanged;
+      of two members on one address the lower identity keeps it; applying
+      the tiebreak twice changes nothing; the result does not depend on the
+      input order (distinct identities).
+    - Members at the broadcast address are still moved (SUBNET-018).
+    - Test: the admission-order swap case keeps both addresses; a duplicate
+      pair keeps the lower identity in place and re-seats the higher; a
+      stored address that does not match its collision index is re-seated;
+      a second pass is a no-op.
+
+    Depends on SUBNET-018, SUBNET-019.
+    """
+    req_id = "IP-TIEBREAK-001"

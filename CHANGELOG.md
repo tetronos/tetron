@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Two members whose addresses collided at join time could have their addresses swapped when a node later applied the roster, if the member with the higher identity had joined first. Each node kept using its own address, so traffic to both could be misrouted. A member now keeps a valid address it was given; only members that actually share an address with a lower identity, or hold an address that does not match their record, are moved.
+
 ## [0.15.11] - 2026-12-02
 
 ### Fixed
