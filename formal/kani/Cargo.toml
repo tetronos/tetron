@@ -1,0 +1,18 @@
+# Runs the Kani proof harnesses in src/packet.rs (FORMAL-007) without
+# compiling the rest of tetron: src/lib.rs includes the real source file.
+[package]
+name = "tetron-packet-kani"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# Same version tetron's Cargo.lock pins.
+bytes = "=1.12.1"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
+# Its own workspace, so it is not taken for a member of tetron's.
+[workspace]
+

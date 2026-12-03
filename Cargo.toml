@@ -127,6 +127,11 @@ bs58 = "0.5.1"
 
 bytesize = "2.4.0"
 
+# `cfg(kani)` gates the Kani proof harnesses (FORMAL-007); only `cargo kani`
+# sets it.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
 [dev-dependencies]
 tempfile = "3"
 criterion = "0.5"

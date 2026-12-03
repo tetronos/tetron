@@ -1149,3 +1149,51 @@ mod tests {
         assert!(r.partial.len() <= MAX_REASSEMBLY_ENTRIES);
     }
 }
+
+/// Kani bounded proofs (FORMAL-007): every byte sequence a peer or the TUN can
+/// hand these functions, up to the stated length, is handled without a panic
+/// (the daemon aborts on any panic). Compiled only by `cargo kani`; see
+/// `formal/kani`.
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    /// A symbolic byte slice of any length up to `N`.
+    fn any_slice<const N: usize>(buf: &[u8; N]) -> &[u8] {
+        let len: usize = kani::any_where(|l: &usize| *l <= N);
+        &buf[..len]
+    }
+
+    /// 80 bytes reaches every offset the parser reads: a 60-byte IPv4 header
+    /// (IHL 15) plus the TCP flags byte at header + 13.
+    #[kani::proof]
+    fn parse_packet_info_any_input() {
+        let buf: [u8; 80] = kani::any();
+        let packet = any_slice(&buf);
+        if let Some(info) = parse_packet_info(packet) {
+            match packet[0] >> 4 {
+                4 => {
+                    assert!(packet.len() >= 20);
+                    assert!((packet[0] & 0x0F) >= 5);
+                    assert!(packet.len() >= ((packet[0] & 0x0F) as usize) * 4);
+                    assert!(info.src_ip.is_ipv4() && info.dst_ip.is_ipv4());
+                }
+                6 => {
+                    assert!(packet.len() >= 40);
+                    assert!(info.src_ip.is_ipv6() && info.dst_ip.is_ipv6());
+                }
+                _ => panic!("parsed a packet that is neither IPv4 nor IPv6"),
+            }
+        }
+    }
+
+    /// The checksum never panics or overflows, for any input up to 64 bytes
+    /// (callers pass 20). Its value is checked against a real-world header by
+    /// the unit test `ip_checksum_matches_a_known_good_real_world_header`.
+    #[kani::proof]
+    #[kani::unwind(34)]
+    fn ip_checksum_any_input() {
+        let buf: [u8; 64] = kani::any();
+        let _ = ip_checksum(any_slice(&buf));
+    }
+}

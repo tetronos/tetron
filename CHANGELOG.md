@@ -9,6 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Machine-checked proofs (Lean 4) of overlay address assignment and the roster tiebreak: a node is always given an address inside its subnet that is not reserved or taken, assigning in a full subnet fails instead of hanging, no two members end up on one address, and a valid roster is never reshuffled. A differential test checks the proofs' models against the real code on every change. See `docs/FORMAL_VERIFICATION.md`.
+- Bounded proofs (Kani) that packet parsing and the IPv4 header checksum never panic or overflow on any input up to 80 and 64 bytes, checked on the real Rust code. See `docs/FORMAL_VERIFICATION.md`.
 
 ### Fixed
 
