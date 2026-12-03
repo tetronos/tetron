@@ -30,6 +30,18 @@ pub(crate) fn format_age(secs: u64) -> String {
 /// `offline` when it never got one (printing a fake age would be worse than
 /// printing nothing). A stamp in the future (clock skew between admins)
 /// clamps to `0m` rather than underflowing.
+/// PQ-KX-003: the `pq` column. `yes`/`no` for a connected peer by its
+/// negotiated key exchange group, `?` when a connected peer's daemon did not
+/// report one (older version), blank for an offline peer.
+pub(crate) fn pq_cell(conn: Option<&ipc::ConnectionInfo>) -> &'static str {
+    match conn.map(|c| c.key_exchange.as_deref()) {
+        None => "",
+        Some(None) => "?",
+        Some(Some(g)) if tetron::transport::is_post_quantum_group(g) => "yes",
+        Some(Some(_)) => "no",
+    }
+}
+
 pub(crate) fn offline_cell(last_seen: Option<u64>, now: u64) -> String {
     match last_seen {
         Some(ts) => format!("offline {}", format_age(now.saturating_sub(ts))),
@@ -363,7 +375,7 @@ fn print_network(net: &ipc::NetworkStatus) {
     }
 
     println!();
-    let headers = ["role", "host", "ip", "via"];
+    let headers = ["role", "host", "ip", "via", "pq"];
     let mut rows: Vec<Vec<String>> = Vec::new();
     let my_host = net
         .my_hostname
@@ -374,6 +386,7 @@ fn print_network(net: &ipc::NetworkStatus) {
         my_host,
         net.my_ip.to_string(),
         "(you)".to_string(),
+        String::new(),
     ]);
     for peer in &net.peers {
         let host = peer.hostname.clone().unwrap_or_else(|| peer.ip.to_string());
@@ -400,6 +413,7 @@ fn print_network(net: &ipc::NetworkStatus) {
             host,
             peer.ip.to_string(),
             via.to_string(),
+            pq_cell(peer.connection.as_ref()).to_string(),
         ]);
     }
     for line in render_aligned_table(&headers, &rows) {
@@ -511,5 +525,33 @@ mod status_age_tests {
     #[test]
     fn future_stamp_clamps_to_zero_not_underflow() {
         assert_eq!(offline_cell(Some(2_000_000), 1_000_000), "offline 0m");
+    }
+
+    // PQ-KX-003: the `pq` column.
+    fn conn_with_kx(kx: Option<&str>) -> ipc::ConnectionInfo {
+        ipc::ConnectionInfo {
+            conn_type: ipc::ConnType::Direct,
+            remote_addr: None,
+            rtt_ms: None,
+            bytes_tx: 0,
+            bytes_rx: 0,
+            datagrams_tx: 0,
+            datagrams_rx: 0,
+            lost_packets: 0,
+            max_datagram_size: None,
+            paths: Vec::new(),
+            via_detail: None,
+            key_exchange: kx.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn pq_cell_reports_negotiated_group_class() {
+        assert_eq!(pq_cell(Some(&conn_with_kx(Some("X25519MLKEM768")))), "yes");
+        assert_eq!(pq_cell(Some(&conn_with_kx(Some("X25519")))), "no");
+        // Connected, but an older daemon did not report the group.
+        assert_eq!(pq_cell(Some(&conn_with_kx(None))), "?");
+        // Offline peer.
+        assert_eq!(pq_cell(None), "");
     }
 }
