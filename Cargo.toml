@@ -103,6 +103,12 @@ iroh = { version = "1", features = ["unstable-custom-transports"] }
 # builds against for status reporting -- already resolved transitively
 # through `iroh`/`veilid-transport` at a compatible version.
 iroh-base = "1"
+# PQ-KX-001: the endpoint's own TLS crypto provider (aws-lc-rs, hybrid
+# X25519MLKEM768 key exchange preferred). Same rustls/noq the vendored iroh
+# already resolves; noq is named only to read the negotiated group from a
+# connection's handshake data (PQ-KX-002/003).
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
+noq = { version = "1.1.0", default-features = false, features = ["rustls"] }
 iroh-tor-transport = { version = "0.1", optional = true }
 veilid-transport = { path = "veilid-transport", optional = true }
 iroh-metrics = { version = "1", features = ["metrics"] }
