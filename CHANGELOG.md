@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Machine-checked proofs (Lean 4) of overlay address assignment and the roster tiebreak: a node is always given an address inside its subnet that is not reserved or taken, assigning in a full subnet fails instead of hanging, no two members end up on one address, and a valid roster is never reshuffled. A differential test checks the proofs' models against the real code on every change. See `docs/FORMAL_VERIFICATION.md`.
+
 ### Fixed
 
 - Two members whose addresses collided at join time could have their addresses swapped when a node later applied the roster, if the member with the higher identity had joined first. Each node kept using its own address, so traffic to both could be misrouted. A member now keeps a valid address it was given; only members that actually share an address with a lower identity, or hold an address that does not match their record, are moved.
