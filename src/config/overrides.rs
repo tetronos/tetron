@@ -8,6 +8,8 @@
 use anyhow::{Context, Result};
 use std::net::Ipv4Addr;
 
+use crate::transport::KeyExchangePolicy;
+
 use super::schema::{
     AppConfig, DropMonitorConfig, HelloConfig, IpcConfig, JoinConfig, PathFlapConfig,
     RateLimitConfig, ReconnectColdConfig, ReconnectFrozenConfig, ReconnectHolddownConfig,
@@ -256,11 +258,22 @@ pub fn config_set(cfg: &mut AppConfig, key: &str, value: &str, replace: bool) ->
                 Some(parse_path_preference_value(&entries[0])?)
             };
         }
+        "key-exchange" => {
+            cfg.key_exchange = if reset {
+                None
+            } else {
+                anyhow::ensure!(
+                    entries.len() == 1,
+                    "key-exchange takes a single value: hybrid/hybrid-only"
+                );
+                Some(KeyExchangePolicy::parse(&entries[0])?.as_str().to_string())
+            };
+        }
         other => anyhow::bail!(
             "unknown config key: {other} (expected relay, discovery-dns, subnet, \
              nuke-proposal-ttl, listen-port, poller-interval, log-retention, \
              invite-default-expiry, selfcapture-mitigation, log-level, \
-             path-preference, \
+             path-preference, key-exchange, \
              drop-monitor.<window|threshold|cooldown>, \
              path-flap.<threshold|window>, \
              reconnect-log.<threshold|window>, \
@@ -825,6 +838,13 @@ pub fn config_get(cfg: &AppConfig, key: Option<&str>) -> Result<Vec<(String, Str
             };
             return Ok((k.to_string(), val));
         }
+        if k == "key-exchange" {
+            let val = match &cfg.key_exchange {
+                Some(v) => v.clone(),
+                None => "<default: hybrid>".to_string(),
+            };
+            return Ok((k.to_string(), val));
+        }
         if k == "path-preference" {
             let val = match &cfg.path_preference {
                 Some(pref) => pref.clone(),
@@ -839,6 +859,7 @@ pub fn config_get(cfg: &AppConfig, key: Option<&str>) -> Result<Vec<(String, Str
                 "unknown config key: {other} (expected relay, discovery-dns, subnet, \
                  nuke-proposal-ttl, listen-port, poller-interval, log-retention, \
                  invite-default-expiry, selfcapture-mitigation, log-level, \
+                 path-preference, key-exchange, \
                  drop-monitor.<window|threshold|cooldown>, \
                  path-flap.<threshold|window>, \
                  reconnect-log.<threshold|window>, \
@@ -887,6 +908,7 @@ pub fn config_get(cfg: &AppConfig, key: Option<&str>) -> Result<Vec<(String, Str
             row("selfcapture-mitigation")?,
             row("log-level")?,
             row("path-preference")?,
+            row("key-exchange")?,
         ]),
     }
 }
@@ -1414,5 +1436,34 @@ mod tests {
     fn test_parse_duration_overflow() {
         let big = format!("{}w", u64::MAX);
         assert!(parse_duration(&big).is_err());
+    }
+
+    #[test]
+    fn config_set_get_key_exchange() {
+        // PQ-KX-002: daemon-wide key exchange policy.
+        let mut cfg = AppConfig::default();
+        assert_eq!(
+            config_get(&cfg, Some("key-exchange")).unwrap()[0].1,
+            "<default: hybrid>"
+        );
+        assert_eq!(cfg.key_exchange_policy(), KeyExchangePolicy::Hybrid);
+
+        config_set(&mut cfg, "key-exchange", "Hybrid-Only", false).unwrap();
+        assert_eq!(cfg.key_exchange.as_deref(), Some("hybrid-only"));
+        assert_eq!(cfg.key_exchange_policy(), KeyExchangePolicy::HybridOnly);
+        assert_eq!(
+            config_get(&cfg, Some("key-exchange")).unwrap()[0].1,
+            "hybrid-only"
+        );
+
+        config_set(&mut cfg, "key-exchange", "", false).unwrap();
+        assert_eq!(cfg.key_exchange, None);
+        assert!(config_set(&mut cfg, "key-exchange", "classical", false).is_err());
+        assert!(
+            config_get(&cfg, None)
+                .unwrap()
+                .iter()
+                .any(|(k, _)| k == "key-exchange")
+        );
     }
 }

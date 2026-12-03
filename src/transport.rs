@@ -83,6 +83,80 @@ pub fn negotiated_key_exchange(conn: &Connection) -> Option<String> {
     data.negotiated_key_exchange_group.map(|g| format!("{g:?}"))
 }
 
+/// PQ-KX-002: daemon-wide key exchange policy (`tetron config set
+/// key-exchange`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KeyExchangePolicy {
+    /// Hybrid preferred, classical fallback for older peers (PQ-KX-001).
+    #[default]
+    Hybrid,
+    /// Peer connections must negotiate the hybrid group.
+    HybridOnly,
+}
+
+impl KeyExchangePolicy {
+    pub fn parse(raw: &str) -> Result<Self> {
+        match raw.to_ascii_lowercase().as_str() {
+            "hybrid" => Ok(Self::Hybrid),
+            "hybrid-only" => Ok(Self::HybridOnly),
+            _ => anyhow::bail!("invalid key-exchange: {raw} (expected hybrid/hybrid-only)"),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hybrid => "hybrid",
+            Self::HybridOnly => "hybrid-only",
+        }
+    }
+}
+
+/// PQ-KX-002: whether a peer connection that negotiated `group` may proceed
+/// under `policy`. An unknown group (`None`) fails `hybrid-only`.
+pub fn key_exchange_allowed(policy: KeyExchangePolicy, group: Option<&str>) -> bool {
+    match policy {
+        KeyExchangePolicy::Hybrid => true,
+        KeyExchangePolicy::HybridOnly => group == Some(HYBRID_KX_GROUP),
+    }
+}
+
+/// QUIC application close code for a connection refused by the key exchange
+/// policy (PQ-KX-002).
+pub const KX_POLICY_CLOSE_CODE: u32 = 0x5051;
+
+/// PQ-KX-002: enforces [`KeyExchangePolicy`] on every peer connection,
+/// inbound and outbound, right after the TLS handshake. Hooks see peer
+/// connections only, never the endpoint's relay or DNS-over-HTTPS TLS.
+#[derive(Debug)]
+pub struct KeyExchangePolicyHook {
+    policy: KeyExchangePolicy,
+}
+
+impl KeyExchangePolicyHook {
+    pub fn new(policy: KeyExchangePolicy) -> Self {
+        Self { policy }
+    }
+}
+
+impl iroh::endpoint::EndpointHooks for KeyExchangePolicyHook {
+    async fn after_handshake(&self, conn: &Connection) -> iroh::endpoint::AfterHandshakeOutcome {
+        let group = negotiated_key_exchange(conn);
+        if key_exchange_allowed(self.policy, group.as_deref()) {
+            return iroh::endpoint::AfterHandshakeOutcome::accept();
+        }
+        tracing::warn!(
+            peer = %conn.remote_id().fmt_short(),
+            group = group.as_deref().unwrap_or("unknown"),
+            policy = self.policy.as_str(),
+            "peer connection refused: key exchange is not post-quantum (peer needs an upgrade)"
+        );
+        iroh::endpoint::AfterHandshakeOutcome::Reject {
+            error_code: KX_POLICY_CLOSE_CODE.into(),
+            reason: b"key-exchange policy hybrid-only: post-quantum key exchange required".to_vec(),
+        }
+    }
+}
+
 pub fn network_alpn(network_pubkey: &EndpointId) -> Vec<u8> {
     let full = network_pubkey.to_string();
     let prefix = &full[..full.len().min(16)];
@@ -140,6 +214,7 @@ pub async fn create_endpoint_with_alpns(
     listen_port: u16,
     path_preference: PathPreferenceSlot,
     exclude_local_ips: LocalIpFilter,
+    key_exchange: KeyExchangePolicy,
 ) -> Result<(
     Endpoint,
     Arc<arc_swap::ArcSwapOption<String>>,
@@ -208,6 +283,7 @@ pub async fn create_endpoint_with_alpns(
         discovery,
         path_preference.clone(),
         exclude_local_ips.clone(),
+        key_exchange,
     )
     .await
     {
@@ -228,6 +304,7 @@ pub async fn create_endpoint_with_alpns(
                 discovery,
                 path_preference,
                 exclude_local_ips,
+                key_exchange,
             )
             .await
             .context("failed to bind iroh endpoint")?
@@ -260,6 +337,7 @@ async fn bind_endpoint(
     discovery: &ServerOverride,
     path_preference: PathPreferenceSlot,
     exclude_local_ips: LocalIpFilter,
+    key_exchange: KeyExchangePolicy,
 ) -> Result<(
     Endpoint,
     Arc<arc_swap::ArcSwapOption<String>>,
@@ -269,6 +347,8 @@ async fn bind_endpoint(
     let mut builder = Endpoint::builder(presets::N0)
         // PQ-KX-001: hybrid post-quantum key exchange, classical fallback.
         .crypto_provider(tetron_crypto_provider())
+        // PQ-KX-002: refuse non-hybrid peer connections under hybrid-only.
+        .hooks(KeyExchangePolicyHook::new(key_exchange))
         .secret_key(secret_key.clone())
         .alpns(alpns.to_vec())
         .clear_ip_transports()
@@ -728,5 +808,89 @@ mod tests {
             (c.as_deref(), s.as_deref()),
             (Some("X25519"), Some("X25519"))
         );
+    }
+
+    // --- PQ-KX-002: key exchange policy ---
+
+    #[test]
+    fn pq_kx_002_policy_parse_and_allowed() {
+        use KeyExchangePolicy::*;
+        assert_eq!(KeyExchangePolicy::parse("hybrid").unwrap(), Hybrid);
+        assert_eq!(KeyExchangePolicy::parse("HYBRID-ONLY").unwrap(), HybridOnly);
+        assert!(KeyExchangePolicy::parse("classical").is_err());
+        assert_eq!(HybridOnly.as_str(), "hybrid-only");
+
+        assert!(key_exchange_allowed(Hybrid, Some(HYBRID_KX_GROUP)));
+        assert!(key_exchange_allowed(Hybrid, Some("X25519")));
+        assert!(key_exchange_allowed(Hybrid, None));
+        assert!(key_exchange_allowed(HybridOnly, Some(HYBRID_KX_GROUP)));
+        assert!(!key_exchange_allowed(HybridOnly, Some("X25519")));
+        assert!(!key_exchange_allowed(HybridOnly, Some("secp256r1")));
+        assert!(!key_exchange_allowed(HybridOnly, None));
+    }
+
+    async fn hybrid_only_endpoint() -> Endpoint {
+        Endpoint::builder(presets::Minimal)
+            .alpns(vec![PQ_TEST_ALPN.to_vec()])
+            .crypto_provider(tetron_crypto_provider())
+            .hooks(KeyExchangePolicyHook::new(KeyExchangePolicy::HybridOnly))
+            .bind()
+            .await
+            .expect("bind hybrid-only endpoint")
+    }
+
+    /// True when `client` ends up with a usable connection to `server`: the
+    /// handshake succeeds and a bidirectional stream round-trips one byte.
+    async fn pq_link_works(server: &Endpoint, client: &Endpoint) -> bool {
+        let addr = server.addr();
+        let srv = server.clone();
+        let echo = tokio::spawn(async move {
+            let conn = srv.accept().await?.await.ok()?;
+            let (mut tx, mut rx) = conn.accept_bi().await.ok()?;
+            let mut b = [0u8; 1];
+            rx.read_exact(&mut b).await.ok()?;
+            tx.write_all(&b).await.ok()?;
+            tx.finish().ok()?;
+            conn.closed().await;
+            Some(())
+        });
+        let ok = async {
+            let conn = client.connect(addr, PQ_TEST_ALPN).await.ok()?;
+            let (mut tx, mut rx) = conn.open_bi().await.ok()?;
+            tx.write_all(&[7]).await.ok()?;
+            let mut b = [0u8; 1];
+            rx.read_exact(&mut b).await.ok()?;
+            conn.close(0u32.into(), b"done");
+            Some(b[0] == 7)
+        };
+        let res = tokio::time::timeout(std::time::Duration::from_secs(10), ok)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(false);
+        echo.abort();
+        res
+    }
+
+    #[tokio::test]
+    async fn pq_kx_002_hybrid_only_refuses_classical_peer_both_directions() {
+        let strict = hybrid_only_endpoint().await;
+        let old = pq_test_endpoint(false).await;
+        assert!(
+            !pq_link_works(&strict, &old).await,
+            "inbound classical accepted"
+        );
+        assert!(
+            !pq_link_works(&old, &strict).await,
+            "outbound classical accepted"
+        );
+    }
+
+    #[tokio::test]
+    async fn pq_kx_002_hybrid_only_accepts_hybrid_peer() {
+        let strict = hybrid_only_endpoint().await;
+        let new = pq_test_endpoint(true).await;
+        assert!(pq_link_works(&strict, &new).await);
+        assert!(pq_link_works(&new, &strict).await);
     }
 }

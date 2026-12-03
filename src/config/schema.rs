@@ -589,8 +589,23 @@ pub struct AppConfig {
     /// pattern) -- set via `tetron config set path-preference <value>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path_preference: Option<String>,
+    /// PQ-KX-002: `hybrid` (default, `None`) or `hybrid-only`. Daemon-wide,
+    /// read at daemon start. See `transport::KeyExchangePolicy`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_exchange: Option<String>,
     #[serde(default)]
     pub networks: Vec<NetworkConfig>,
+}
+
+impl AppConfig {
+    /// PQ-KX-002: the configured key exchange policy. An unparseable stored
+    /// value falls back to the default (`config set` never writes one).
+    pub fn key_exchange_policy(&self) -> crate::transport::KeyExchangePolicy {
+        self.key_exchange
+            .as_deref()
+            .and_then(|v| crate::transport::KeyExchangePolicy::parse(v).ok())
+            .unwrap_or_default()
+    }
 }
 
 /// Add or update a network in the config. If a network with the same name
