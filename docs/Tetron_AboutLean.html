@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="images/icon.svg">
+<link rel="icon" type="image/png" href="images/icon.png">
+<link rel="apple-touch-icon" href="images/icon.png">
+<script>try{var t=localStorage.getItem("theme");document.documentElement.setAttribute("data-theme",t==="dark"?"dark":"light")}catch(e){}</script>
+<title>About Lean: how tetron proves its address rules</title>
+<meta name="description" content="What Lean 4 is, how a machine-checked proof differs from a test, and how tetron uses Lean to prove its overlay address rules.">
+<style>
+  :root { --bg:#0e1116; --surface:#161b22; --surface-2:#1e252e; --fg:#e6eaf0; --muted:#98a3b1; --border:#2a323d;
+    --accent:#7ee0b0; --accent-2:#8fb8dc; --warn:#e0a96b; --bad:#e07b7b;
+    --code:var(--code); --nav-bg:rgba(14,17,22,.88); --us-bg:rgba(126,224,176,.07); --on-accent:#04130c; --shadow:var(--shadow); --shadow-lg:var(--shadow-lg);
+    --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace; --sans:system-ui,-apple-system,"Segoe UI",sans-serif; color-scheme:dark; }
+  @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg:#f6f8fa; --surface:#ffffff; --surface-2:#eaeef3; --fg:#1b222c; --muted:#556170; --border:#d5dce5;
+    --accent:#14744c; --accent-2:#2a5f8f; --warn:#955510; --bad:#b83a3a;
+    --code:#ffffff; --nav-bg:rgba(246,248,250,.9); --us-bg:rgba(20,116,76,.08); --on-accent:#ffffff; --shadow:rgba(30,45,70,.14); --shadow-lg:rgba(30,45,70,.2); color-scheme:light; } }
+  :root[data-theme="light"] { --bg:#f6f8fa; --surface:#ffffff; --surface-2:#eaeef3; --fg:#1b222c; --muted:#556170; --border:#d5dce5;
+    --accent:#14744c; --accent-2:#2a5f8f; --warn:#955510; --bad:#b83a3a;
+    --code:#ffffff; --nav-bg:rgba(246,248,250,.9); --us-bg:rgba(20,116,76,.08); --on-accent:#ffffff; --shadow:rgba(30,45,70,.14); --shadow-lg:rgba(30,45,70,.2); color-scheme:light; }
+  .tbtn { background:none; color:var(--muted); border:1px solid var(--border); border-radius:6px; padding:3px 10px; font:.75rem var(--mono); }
+  .tbtn:hover { color:var(--fg); border-color:var(--accent); }
+  :focus-visible { outline:2px solid var(--accent-2); outline-offset:2px; }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; -webkit-text-size-adjust:100%; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.65 var(--sans); -webkit-font-smoothing:antialiased; }
+  a { color:var(--accent-2); }
+  .wrap { max-width:62rem; margin:0 auto; padding:0 20px; }
+  nav { position:sticky; top:0; z-index:10; background:var(--nav-bg); backdrop-filter:blur(8px); border-bottom:1px solid var(--border); }
+  nav .wrap { display:flex; gap:18px; align-items:center; height:48px; font-family:var(--mono); font-size:.85rem; }
+  nav .brand { color:var(--accent); font-weight:700; margin-right:auto; text-decoration:none; }
+  nav .crumb { display:flex; align-items:center; gap:6px; margin-right:auto; } nav .crumb .brand { margin-right:0; } nav .crumb .sep { color:var(--muted); }
+  nav a { color:var(--muted); text-decoration:none; } nav a:hover { color:var(--fg); }
+  nav .links { display:contents; }
+  h1 { font-size:clamp(2.2rem,7vw,4rem); line-height:1.05; letter-spacing:-.03em; margin:0 0 1rem; text-wrap:balance; }
+  h1 em { font-style:normal; color:var(--accent); }
+  h2 { font-size:clamp(1.5rem,4vw,2.1rem); letter-spacing:-.02em; margin:0 0 .5rem; text-wrap:balance; }
+  .eyebrow { font:.75rem var(--mono); letter-spacing:.14em; text-transform:uppercase; color:var(--accent); margin:0 0 1rem; }
+  .lede { font-size:1.2rem; color:var(--muted); max-width:40rem; margin:0 0 1.6rem; text-wrap:pretty; }
+  section { padding:4.5rem 0; border-top:1px solid var(--border); }
+  .hero { padding:4rem 0 3rem; border:0; }
+  .inst { font-size:clamp(1.5rem,4vw,2.2rem); font-weight:700; letter-spacing:.22em; text-align:center; margin:2.4rem 0 .9rem; color:var(--accent); }
+  .inst-sub { text-align:center; color:var(--muted); font-size:1.05rem; margin:-.5rem 0 1rem; }
+  .inspect { font:.8rem var(--mono); color:var(--muted); text-align:center; margin:.7rem auto 0; max-width:46rem; }
+  .inspect a { white-space:nowrap; }
+  .install.alt { margin-top:.35rem; padding:7px 10px; background:none; border-style:dashed; font-size:.74rem; max-width:40rem; }
+  .install.alt code { white-space:normal; overflow-wrap:anywhere; color:var(--muted); }
+  .install.alt .tail { white-space:nowrap; } .install.alt b { color:var(--fg); font-weight:600; }
+  .install.alt .copy { padding:2px 8px; font-size:.7rem; color:var(--muted); }
+  .hero .install { margin-left:auto; margin-right:auto; }
+  .hero .pills { justify-content:center; }
+  .hero .sub { text-align:center; margin-left:auto; margin-right:auto; max-width:46rem; }
+  .hero .apk { justify-content:center; text-align:center; }
+  .hero .apk span { flex:0 1 auto; }
+  .install { display:flex; align-items:center; gap:10px; background:var(--code); border:1px solid var(--border); border-radius:10px; padding:12px 14px; font:.88rem var(--mono); max-width:46rem; }
+  .install code { flex:1; overflow-x:auto; white-space:nowrap; color:var(--fg); }
+  .install .p { color:var(--accent); }
+  button { font:inherit; cursor:pointer; }
+  .copy { background:var(--surface-2); color:var(--fg); border:1px solid var(--border); border-radius:6px; padding:5px 12px; font:.8rem var(--mono); }
+  .copy:hover { border-color:var(--accent); }
+  .sub { color:var(--muted); font-size:.88rem; margin:.7rem 0 0; }
+  .shot { margin-top:2.5rem; border:1px solid var(--border); border-radius:12px; overflow:hidden; box-shadow:0 30px 80px var(--shadow-lg); }
+  .shot img { display:block; width:100%; height:auto; }
+  .pills { display:flex; flex-wrap:wrap; gap:8px; margin-top:1.6rem; }
+  .pill { font:.78rem var(--mono); color:var(--muted); border:1px solid var(--border); border-radius:99px; padding:3px 12px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(15rem,1fr)); gap:14px; margin-top:2rem; }
+  .win { background:var(--surface); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+  .win .bar { display:flex; align-items:center; gap:6px; padding:7px 12px; background:var(--surface-2); border-bottom:1px solid var(--border); font:.75rem var(--mono); color:var(--muted); }
+  .win .bar i { width:9px; height:9px; border-radius:50%; background:var(--border); } .win .bar i:first-child { background:var(--bad); }
+  .win .body { padding:14px 16px; } .win p { margin:0; color:var(--muted); font-size:.93rem; } .win h3 { margin:0 0 .3rem; font-size:1.05rem; }
+  .cmp { width:100%; border-collapse:collapse; margin-top:2rem; font-size:.93rem; }
+  .cmp th, .cmp td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--border); vertical-align:top; }
+  .cmp th { font:.75rem var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+  .cmp td:first-child { color:var(--muted); } .cmp .us { background:var(--us-bg); color:var(--fg); }
+  .cmp th.us { color:var(--accent); }
+  .tablewrap { overflow-x:auto; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:2rem; }
+  .two pre { margin:0; padding:14px 16px; background:var(--code); border:1px solid var(--border); border-radius:10px; font:.82rem/1.5 var(--mono); overflow-x:auto; color:var(--muted); }
+  .two h3 { margin:0 0 .5rem; font:.78rem var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--muted); }
+  .two .good h3 { color:var(--accent); }
+  .demo { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); gap:40px; margin-top:2.5rem; align-items:start; }
+  .steps .step { min-height:60vh; display:flex; flex-direction:column; justify-content:center; opacity:.35; transition:opacity .3s; }
+  .steps .step.on { opacity:1; }
+  .step .n { font:.8rem var(--mono); color:var(--accent); }
+  .step h3 { font-size:1.5rem; margin:.2rem 0 .4rem; } .step p { color:var(--muted); margin:0; }
+  .step kbd { font:.8rem var(--mono); background:var(--surface-2); border:1px solid var(--border); border-radius:4px; padding:1px 6px; color:var(--fg); }
+  .stage { position:sticky; top:72px; }
+  .stage .frame { position:relative; border:1px solid var(--border); border-radius:12px; overflow:hidden; aspect-ratio:var(--ar,16/10); background:var(--code); box-shadow:0 20px 60px var(--shadow); }
+  .stage img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0; transition:opacity .45s; }
+  .stage img.on { opacity:1; }
+  .cap { font:.8rem var(--mono); color:var(--muted); margin-top:.6rem; text-align:center; }
+  .themes { display:grid; grid-template-columns:repeat(auto-fit,minmax(13rem,1fr)); gap:12px; margin-top:2rem; }
+  .themes figure { margin:0; } .themes img { width:100%; display:block; border:1px solid var(--border); border-radius:8px; }
+  .themes figcaption { font:.78rem var(--mono); color:var(--muted); margin-top:.4rem; }
+  .vpn { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:40px; align-items:center; margin-top:2rem; }
+  .vpn ul { margin:0; padding:0; list-style:none; display:grid; gap:12px; }
+  .vpn li { color:var(--muted); padding-left:1.2rem; position:relative; } .vpn li b { color:var(--fg); font-weight:600; }
+  .vpn li::before { content:"\25CF"; position:absolute; left:0; color:var(--accent); font-size:.7rem; top:.35rem; }
+  .tray { background:var(--code); border:1px solid var(--border); border-radius:10px; font:.85rem/1.7 var(--mono); overflow:hidden; max-width:24rem; }
+  .tray .top { display:flex; gap:16px; padding:6px 14px; background:var(--surface-2); border-bottom:1px solid var(--border); color:var(--muted); } .tray .top .on { color:var(--accent); }
+  .tray .row { display:flex; justify-content:space-between; gap:12px; padding:2px 14px; } .tray .row span:last-child { color:var(--muted); }
+  .tray .hr { border-top:1px solid var(--border); margin:6px 0; } .tray .dir { color:var(--accent); } .tray .rel { color:var(--warn); }
+  .tray .pad { padding:8px 0; }
+  .tray .note { color:var(--muted); font-size:.72rem; padding:0 14px 8px; }
+  .btn { display:inline-block; margin-top:1.6rem; padding:10px 18px; border-radius:8px; background:var(--accent); color:var(--on-accent); font-weight:600; text-decoration:none; }
+  .btn.ghost { background:none; color:var(--fg); border:1px solid var(--border); margin-left:8px; }
+  footer { border-top:1px solid var(--border); padding:2.5rem 0 3rem; color:var(--muted); font-size:.88rem; }
+  footer a { margin-right:16px; }
+  .desk { display:flex; gap:2rem; align-items:center; } .desk > div { flex:1 1 0; min-width:0; } .desk > a { flex:0 0 22rem; max-width:40%; } .desk img { display:block; width:100%; height:auto; border:1px solid var(--border); border-radius:10px; }
+  @media (max-width:760px) {
+    .desk { flex-direction:column; align-items:stretch; } .desk > a { flex:none; max-width:100%; }
+    .two, .demo, .vpn { grid-template-columns:1fr; }
+    .stage { position:sticky; top:48px; z-index:2; background:var(--bg); padding:8px 0; }
+    .steps .step { min-height:45vh; }
+    nav .links { display:none; }
+  }
+  @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } .stage img, .steps .step { transition:none; } }
+  .mesh { margin-top:2.5rem; border:1px solid var(--border); border-radius:12px; background:var(--code); padding:18px; }
+  .apk { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; margin:.4rem 0 0; } .apk .btn { margin-top:0; } .apk span { color:var(--muted); font-size:.85rem; flex:1 1 18rem; min-width:0; }
+  .grp { font:.78rem var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--muted); margin:2.2rem 0 0; font-weight:400; }
+  .tag { font:.66rem var(--mono); color:var(--muted); border:1px solid var(--border); border-radius:99px; padding:1px 8px; margin-left:8px; vertical-align:middle; font-weight:400; white-space:nowrap; }
+  .more { display:inline-block; margin-top:.7rem; font:.8rem var(--mono); }
+  .legend { margin:12px 0 0; font:.78rem var(--mono); color:var(--muted); text-align:center; }
+  .install code { scrollbar-width:thin; scrollbar-color:var(--border) transparent; }
+  .mesh svg { display:block; width:100%; height:auto; }
+  .mesh text { font:12px var(--mono); fill:var(--muted); } .mesh .nm { fill:var(--fg); font-size:13px; }
+  .mesh .node { fill:var(--surface-2); stroke:var(--border); } .mesh .direct { stroke:var(--accent); stroke-width:2; fill:none; }
+  .mesh .relay { stroke:var(--warn); stroke-width:1.6; stroke-dasharray:5 5; fill:none; } .mesh .hub { fill:none; stroke:var(--border); stroke-dasharray:3 4; }
+  .term { background:var(--code); border:1px solid var(--border); border-radius:10px; overflow:hidden; box-shadow:0 20px 60px var(--shadow); }
+  .term .bar { display:flex; align-items:center; gap:6px; padding:7px 12px; background:var(--surface-2); border-bottom:1px solid var(--border); font:.75rem var(--mono); color:var(--muted); }
+  .term .bar i { width:9px; height:9px; border-radius:50%; background:var(--border); } .term .bar i:first-child { background:var(--bad); }
+  .term .screens { position:relative; min-height:15rem; }
+  .term pre { position:absolute; inset:0; margin:0; padding:16px; font:.82rem/1.65 var(--mono); color:var(--fg); overflow-x:auto; opacity:0; transition:opacity .35s; }
+  .term pre.on { opacity:1; } .term .c { color:var(--muted); } .term .p { color:var(--accent); } .term .w { color:var(--warn); }
+  .shots { display:grid; grid-template-columns:repeat(auto-fit,minmax(12rem,1fr)); gap:14px; margin-top:2rem; align-items:start; }
+  .shots figure { margin:0; } .shots img { display:block; width:100%; height:17rem; object-fit:scale-down; border-radius:8px; border:1px solid var(--border); background:var(--surface-2); }
+  .use { font:700 clamp(1.1rem,3vw,1.5rem)/1.2 var(--mono); letter-spacing:.2em; text-transform:uppercase; color:var(--accent); margin:3rem 0 0; }
+  .tui { margin:1.2rem 0 0; max-width:40rem; } .tui img { display:block; width:100%; height:auto; border-radius:8px; border:1px solid var(--border); box-shadow:0 20px 60px var(--shadow); }
+  .tui figcaption { font:.78rem var(--mono); color:var(--muted); margin-top:.5rem; }
+  .shots figcaption { font:.78rem var(--mono); color:var(--muted); margin-top:.4rem; }
+  .paper { margin-top:2rem; background:#f4f2ec; border:1px solid var(--border); border-radius:12px; padding:10px; } .paper img { display:block; width:100%; height:auto; border-radius:6px; }
+  .note { color:var(--muted); font-size:.88rem; max-width:44rem; }
+  .lock { display:flex; gap:12px; align-items:center; } .lock img { width:44px; height:44px; border-radius:10px; }
+  nav .brand { display:flex; align-items:center; gap:8px; } nav .brand img { width:20px; height:20px; border-radius:4px; }
+  .badge { font:.72rem var(--mono); color:var(--warn); border:1px solid var(--border); border-radius:99px; padding:2px 10px; margin-left:8px; vertical-align:middle; }
+  .article { max-width:46rem; }
+  .article h2 { margin-top:3rem; }
+  .article h3 { margin:2rem 0 .4rem; font-size:1.1rem; }
+  .article p, .article li { color:var(--fg); }
+  .article ul, .article ol { padding-left:1.3rem; } .article li { margin:.35rem 0; }
+  .article code { font:.88em var(--mono); background:var(--surface-2); border:1px solid var(--border); border-radius:4px; padding:0 4px; }
+  .article pre { margin:1rem 0; padding:14px 16px; background:var(--code); border:1px solid var(--border); border-radius:10px; font:.82rem/1.55 var(--mono); overflow-x:auto; color:var(--fg); }
+  .article pre code { background:none; border:0; padding:0; font:inherit; }
+  .article section, .article header { border:0; padding:0; }
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <span class="crumb"><a class="org" href="https://tetronos.github.io/">tetronos</a><span class="sep">/</span><a class="brand" href="./"><img src="images/icon.png" alt="">tetron</a><span class="sep">/</span><a href="#top">about lean</a></span>
+  <span class="links"><a href="./#proof">proof</a><a href="FORMAL_VERIFICATION.md">formal verification</a><a href="https://github.com/tetronos/tetron/tree/main/formal">formal/</a></span>
+  <button class="tbtn" id="theme" type="button" aria-label="Switch between light and dark theme">light</button>
+</div></nav>
+
+<div class="wrap article" id="top" style="padding-top:3rem;padding-bottom:3rem">
+<p class="eyebrow">About Lean</p>
+<h1>How tetron <em>proves</em> its address rules.</h1>
+<p class="lede">tetron gives every machine on a network its own address, and every machine must agree on who has which. This page explains, without assuming any background in proofs, how those rules are checked by a computer for every possible input, what that does and does not guarantee, and how you can check it yourself.</p>
+
+<h2>What Lean is</h2>
+<p><a href="https://lean-lang.org">Lean 4</a> is two things at once: a programming language, and a proof assistant. In it you can write ordinary functions, and you can also write statements about those functions together with proofs that the statements are true. Lean was started by Leonardo de Moura at Microsoft Research and is developed today by the Lean Focused Research Organization.</p>
+<p>The important part is the <b>kernel</b>: a small, carefully reviewed program inside Lean that checks every step of every proof. A proof is not accepted because it looks convincing, or because the author is trusted. It is accepted only if every single inference in it follows from the rules of logic and from the definitions, and the kernel has checked that it does. If any step is missing or wrong, Lean refuses the proof.</p>
+<p>Lean is used for both mathematics and software. The <a href="https://github.com/leanprover-community/mathlib4">Mathlib</a> library holds a large body of formalized mathematics, and companies use Lean to check software: AWS, for example, proves properties of its Cedar authorization language in Lean and tests its production code against the Lean model (<a href="https://arxiv.org/abs/2407.01688">How We Built Cedar</a>). tetron follows the same approach.</p>
+
+<h2>A proof is not a test</h2>
+<p>A test runs the code on some inputs and checks the answers. It shows the code works for those inputs. A proof shows a statement holds for <b>all</b> inputs, including the ones nobody thought to try.</p>
+<p>Take one of tetron's rules: a machine's address is derived from a 32-bit hash of its identity. A test can try a few hundred identities. The corresponding theorem covers all 4,294,967,296 possible hash values, every possible network base address and every allowed subnet size, at once. A rare corner case, the kind a test is unlikely to hit, can not hide from it.</p>
+
+<h2>How tetron uses Lean</h2>
+
+<h3>1. Write the code as a model</h3>
+<p>The Rust function is transcribed into Lean, line for line. Here is the part of tetron's address derivation that keeps the network and gateway addresses free, first in Rust:</p>
+<pre><code>// src/addressing.rs
+let host_bits = hash &amp; host_mask; // low (32 - prefix) bits
+// Reserve 0 (network) and 1 (TUN gateway)
+let host_bits = if host_bits &lt;= 1 {
+    host_bits + 2
+} else {
+    host_bits
+};</code></pre>
+<p>and the same logic in the Lean model:</p>
+<pre><code>-- formal/lean/TetronFormal/Addressing.lean
+def hostPart (hash mask : BitVec 32) : BitVec 32 :=
+  let hb := hash &amp;&amp;&amp; mask
+  if hb &le; 1#32 then hb + 2#32 else hb</code></pre>
+<p><code>BitVec 32</code> is a 32-bit number with the same wrap-around arithmetic as Rust's <code>u32</code>, so the model computes exactly what the code computes.</p>
+
+<h3>2. State the property as a theorem</h3>
+<p>A theorem is a precise claim. This one says that an address tetron hands to a joining machine is always usable:</p>
+<pre><code>theorem assignIp_sound ... (hp : validOverlayPrefix p)
+    (h : assignIp hash base p ms me = some (ip, i)) :
+    ip = deriveIp (hash i) base p ∧ ipInSubnet ip base p ∧
+    ip ≠ network base p ∧ ip ≠ gateway base p ∧
+    ip ≠ broadcast base p ∧ heldByOther ms me ip = false</code></pre>
+<p class="note">Read it as: for every subnet size tetron allows, if an address is assigned, then it is the address the machine's identity derives, it lies inside the subnet, it is not the network, gateway or broadcast address, and no other machine holds it.</p>
+
+<h3>3. Prove it, and let Lean check the proof</h3>
+<p>Proofs are written with <b>tactics</b>, commands that build the proof step by step. Two kinds do most of the work for tetron:</p>
+<ul>
+<li><b>Induction</b>, for properties of lists such as the member list: show the property for an empty list, and show that adding one member keeps it true.</li>
+<li><b><a href="https://lean-lang.org/doc/api/Lean/Elab/Tactic/BVDecide.html">bv_decide</a></b>, for bit arithmetic: it turns a claim about 32-bit numbers into a logic problem, solves it with a SAT solver, and has Lean check the solver's certificate, so the solver itself does not have to be trusted.</li>
+</ul>
+
+<h3>4. Refuse shortcuts</h3>
+<p>Lean lets an author skip a step with <code>sorry</code>, or assume something with an extra axiom. Either would make a "proof" worthless. tetron's check script asks Lean which axioms every theorem rests on and fails unless they are only Lean's standard three and the certificate check of <code>bv_decide</code>.</p>
+
+<h3>5. Tie the model to the real code</h3>
+<p>A proof is about the model. To make sure the model matches the Rust code, both are run side by side: the same random inputs, including deliberately awkward ones, go through the real Rust functions and through the Lean model, and every answer must be identical. This is called differential testing. It is checked against itself too: small mistakes planted on purpose in the model make it fail.</p>
+
+<h3>6. Keep it true</h3>
+<p>Every change to the modeled code runs all of the above in continuous integration. A change that breaks a proven property, or makes the model and the code disagree, fails before it can be merged.</p>
+
+<h2>What is proved</h2>
+<ul>
+<li>A joining machine always gets an address inside its subnet that is not the network, gateway or broadcast address and is not held by another machine.</li>
+<li>Assigning an address in a full subnet returns an error; the search always ends.</li>
+<li>Every subnet size tetron accepts for a new network leaves room for at least five machines.</li>
+<li>When machines reconcile their member list, no two members end up on one address, no member is dropped, and a valid list is returned unchanged whatever order the machines joined in.</li>
+</ul>
+<p>The theorem behind each, and the exact Rust function it covers, are listed in <a href="FORMAL_VERIFICATION.md">Formal verification</a>.</p>
+
+<h2>What a proof does not tell you</h2>
+<ul>
+<li><b>The model and the code are linked by testing, not by proof.</b> If the transcription differed from the code in a way the random inputs never reach, the proof would be about something slightly different from what runs.</li>
+<li><b>Only what is modeled is proved.</b> Address assignment and the member-list tiebreak are. Connections, transports, packet forwarding and the rest of tetron are covered by unit tests and by test runs on virtual machines, not by proofs.</li>
+<li><b>A proof holds under its stated assumptions.</b> For example, the address theorems assume a subnet size tetron allows for a new network, and the tiebreak theorems assume each member has its own identity.</li>
+<li><b>Trust rests on a small base.</b> Lean's kernel, Lean's three standard axioms, and, for bit arithmetic, the Lean compiler that runs the certificate check.</li>
+</ul>
+
+<h2>Check it yourself</h2>
+<p>Everything is in the <a href="https://github.com/tetronos/tetron/tree/main/formal"><code>formal/</code></a> directory of the repository. Install Lean with <a href="https://github.com/leanprover/elan">elan</a>, then from a checkout:</p>
+<pre><code>formal/check.sh    # build every proof, audit the axioms
+formal/drt.sh      # run the model against the real code</code></pre>
+<p>If <code>check.sh</code> succeeds, Lean's kernel has accepted every proof on your machine.</p>
+
+<h2>Learn more</h2>
+<ul>
+<li><a href="https://lean-lang.org">Lean 4</a>, the language and proof assistant</li>
+<li><a href="https://lean-lang.org/theorem_proving_in_lean4/">Theorem Proving in Lean 4</a>, an introduction to writing proofs</li>
+<li><a href="https://lean-lang.org/functional_programming_in_lean/">Functional Programming in Lean</a>, Lean as a programming language</li>
+<li><a href="https://lean-lang.org/doc/api/Lean/Elab/Tactic/BVDecide.html">bv_decide</a>, the bit-vector decision procedure</li>
+<li><a href="https://arxiv.org/abs/2407.01688">How We Built Cedar: A Verification-Guided Approach</a> and <a href="https://aws.amazon.com/blogs/opensource/lean-into-verified-software-development">Lean Into Verified Software Development</a>, AWS on the same approach</li>
+<li><a href="FORMAL_VERIFICATION.md">Formal verification of tetron</a>, the full list of properties and theorems</li>
+</ul>
+</div>
+
+<footer><div class="wrap">
+  <a href="./">tetron</a><a href="https://github.com/tetronos/tetron">GitHub</a><a href="FORMAL_VERIFICATION.md">Formal verification</a><a href="Tetron_AnatomyofaMesh.html">Anatomy of a mesh</a>
+  <p>Mozilla Public License 2.0.</p>
+</div></footer>
+
+<script>
+(function () {
+  var tb = document.getElementById('theme'), root = document.documentElement, mq = window.matchMedia && matchMedia('(prefers-color-scheme: light)');
+  function eff() { var t = root.getAttribute('data-theme'); return t || (mq && mq.matches ? 'light' : 'dark'); }
+  function label() { tb.textContent = eff() === 'dark' ? 'light' : 'dark'; }
+  label();
+  tb.addEventListener('click', function () {
+    var n = eff() === 'dark' ? 'light' : 'dark'; root.setAttribute('data-theme', n);
+    try { localStorage.setItem('theme', n); } catch (e) {}
+    label();
+  });
+  if (mq && mq.addEventListener) mq.addEventListener('change', label);
+})();
+</script>
+</body>
+</html>
