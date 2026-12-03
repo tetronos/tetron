@@ -22,8 +22,9 @@ use serde::{Deserialize, Serialize};
 pub use crate::addressing::{
     IPV6_NETWORK_PREFIX_LEN, Subnet, assign_ip, cidr_opt, default_subnet, derive_ip,
     derive_ip_with_index, derive_ipv6, ip_in_subnet, ipv6_in_network, ipv6_network_prefix,
-    next_available_subnet, parse_cidr, resolve_subnet, subnet_change_warning, subnet_gateway,
-    subnet_host_mask, subnet_netmask, subnets_overlap, validate_subnet_matches_roster,
+    next_available_subnet, parse_cidr, parse_overlay_subnet, resolve_subnet, subnet_change_warning,
+    subnet_gateway, subnet_host_mask, subnet_netmask, subnets_overlap,
+    validate_subnet_matches_roster,
 };
 
 /// Identity abstraction — moved to `crate::identity` (MODULARIZE-001);
@@ -693,16 +694,35 @@ pub fn validate_no_duplicate_ips(members: &[Member]) -> Result<()> {
 /// bytes and re-seating every member through [`assign_ip`] makes the resolution
 /// order independent of where the roster was assembled, so every node converges
 /// on the same address map.
+///
+/// A member that can not be re-seated (full subnet, SUBNET-019) keeps its
+/// stored address and index and stays in the result, so a saved roster never
+/// loses it; if that address is taken it is reported by
+/// [`validate_no_duplicate_ips`] downstream.
 pub fn resolve_ip_tiebreak(mut members: Vec<Member>, subnet: Subnet) -> Vec<Member> {
     members.sort_by_key(|m| m.identity.as_bytes().to_owned());
     let mut list = MemberList::new();
+    let mut unplaced = Vec::new();
     for mut m in members {
-        let (ip, idx) = assign_ip(&list, &m.identity, subnet);
-        m.ip = ip;
-        m.collision_index = idx;
-        let _ = list.add(m);
+        match assign_ip(&list, &m.identity, subnet) {
+            Ok((ip, idx)) => {
+                m.ip = ip;
+                m.collision_index = idx;
+                let _ = list.add(m);
+            }
+            Err(e) => {
+                tracing::warn!(peer = %m.identity.fmt_short(), error = %e, "can not re-seat member; keeping its stored address");
+                if list.get_by_ip(m.ip).is_some() {
+                    unplaced.push(m);
+                } else {
+                    let _ = list.add(m);
+                }
+            }
+        }
     }
-    list.all().into_iter().cloned().collect()
+    let mut out: Vec<Member> = list.all().into_iter().cloned().collect();
+    out.extend(unplaced);
+    out
 }
 
 /// Validates that `ip` lies inside `subnet`, excluding the reserved network
@@ -2009,7 +2029,7 @@ mod tests {
         let mut list = MemberList::new();
         for &s in seeds {
             let id = test_id(s);
-            let (ip, idx) = assign_ip(&list, &id, subnet);
+            let (ip, idx) = assign_ip(&list, &id, subnet).unwrap();
             list.add(Member {
                 identity: id,
                 ip,

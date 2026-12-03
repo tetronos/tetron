@@ -16,7 +16,7 @@ pub(crate) async fn ipc_create(
     // Validate the CIDR locally so the user gets an immediate error, but send it
     // as the raw string; the daemon re-parses it authoritatively.
     if let Some(ref cidr) = subnet {
-        membership::parse_cidr(cidr)?;
+        membership::parse_overlay_subnet(cidr)?;
     }
     // Same early-error convenience as --subnet above; the daemon re-validates
     // authoritatively (NUKE-CONSENSUS-THRESHOLD-001).

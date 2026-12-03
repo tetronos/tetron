@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- `tetron create --subnet` and `tetron config set subnet` now refuse prefixes outside /1 to /29. A /31 or /32 network gave members addresses outside its own subnet, a /30 had room for only one member, and a /0 gave every member the same address.
+- A new member is never given its subnet's broadcast address (for example 10.88.0.255 in a /24), which other members could not reach. An existing member already at that address, which was unreachable, needs to leave and rejoin to get a working one.
+- Admitting a member into a full subnet now fails with "overlay subnet ... is full" instead of hanging the admission.
+
 ## [0.15.10] - 2026-12-01
 
 ### Fixed
