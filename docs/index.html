@@ -33,6 +33,7 @@
   nav .brand { color:var(--accent); font-weight:700; margin-right:auto; text-decoration:none; }
   nav .crumb { display:flex; align-items:center; gap:6px; margin-right:auto; } nav .crumb .brand { margin-right:0; } nav .crumb .sep { color:var(--muted); }
   nav a { color:var(--muted); text-decoration:none; } nav a:hover { color:var(--fg); }
+  nav .links { display:contents; }
   h1 { font-size:clamp(2.2rem,7vw,4rem); line-height:1.05; letter-spacing:-.03em; margin:0 0 1rem; text-wrap:balance; }
   h1 em { font-style:normal; color:var(--accent); }
   h2 { font-size:clamp(1.5rem,4vw,2.1rem); letter-spacing:-.02em; margin:0 0 .5rem; text-wrap:balance; }
@@ -149,7 +150,7 @@
 <body>
 <nav><div class="wrap">
   <span class="crumb"><a class="org" href="https://tetronos.github.io/">tetronos</a><span class="sep">/</span><a class="brand" href="#top"><img src="images/icon.png" alt="">tetron</a></span>
-  <span class="links" style="display:contents"><a href="#tour">tour</a><a href="#why">why</a><a href="#how">how</a><a href="#platforms">platforms</a><a href="#compare">compare</a><a href="#ecosystem">ecosystem</a><a href="#desktop">desktop</a></span>
+  <span class="links"><a href="#tour">tour</a><a href="#why">why</a><a href="#how">how</a><a href="#proof">proof</a><a href="#platforms">platforms</a><a href="#compare">compare</a><a href="#ecosystem">ecosystem</a><a href="#desktop">desktop</a></span>
   <button class="tbtn" id="theme" type="button" aria-label="Switch between light and dark theme">light</button>
 <a href="https://github.com/tetronos/tetron">github</a>
 </div></nav>
@@ -272,6 +273,36 @@ No firewall, DNS or ssh server added.</pre></div>
   <p class="note" style="margin-top:1rem">Built on <a href="https://iroh.computer">iroh</a> (QUIC, hole-punching, relays) and a DHT for discovery. For the full picture read <a href="https://tetronos.github.io/tetron/Tetron_AnatomyofaMesh.html">Anatomy of a Mesh</a>.</p>
 </div></section>
 
+<section id="proof"><div class="wrap">
+  <p class="eyebrow">Verified</p>
+  <h2>The address rules are proved, not just tested.</h2>
+  <p class="lede">The code that gives every machine its mesh address, and keeps every machine's view of those addresses the same, comes with machine-checked proofs in Lean 4. A proof covers every possible input, not only the ones a test happened to try.</p>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(22rem,100%),1fr))">
+    <div class="win"><div class="bar"><i></i><i></i><i></i>valid</div><div class="body"><h3>Always a usable address</h3><p>A joining machine is always given an address inside its network's subnet. Never the network, gateway or broadcast address, and never one another machine already holds.</p></div></div>
+    <div class="win"><div class="bar"><i></i><i></i><i></i>bounded</div><div class="body"><h3>Full means an answer, not a hang</h3><p>Asking for an address in a full subnet returns an error. The search for a free address always ends.</p></div></div>
+    <div class="win"><div class="bar"><i></i><i></i><i></i>unique</div><div class="body"><h3>One address, one machine</h3><p>When machines reconcile their member list, no two members end up on the same address, and no member is dropped.</p></div></div>
+    <div class="win"><div class="bar"><i></i><i></i><i></i>stable</div><div class="body"><h3>No reshuffling</h3><p>A valid member list stays exactly as it is, whatever order the machines joined in, so no machine's address moves under it.</p></div></div>
+  </div>
+  <div class="two">
+    <div class="good"><h3>How it is checked</h3><pre>Lean 4 proofs of the Rust logic,
+each re-checked by Lean's kernel.
+No unfinished proof and no extra
+axiom is accepted.
+The same model runs next to the
+real code on random inputs, and
+the results must match exactly.
+All of it on every change, in CI.</pre></div>
+    <div><h3>What it does not cover</h3><pre>A proof is about a model of the
+code; testing ties the two.
+Address assignment and the
+member-list tiebreak are modeled.
+Connections, transports and the
+rest are covered by tests and
+virtual-machine test runs.</pre></div>
+  </div>
+  <p class="note" style="margin-top:1rem">Every property and the theorem behind it: <a href="FORMAL_VERIFICATION.md">Formal verification</a>. New to proofs? <a href="Tetron_AboutLean.html">About Lean</a> explains how they work and how to re-check them yourself. References: <a href="https://lean-lang.org">Lean 4</a>, <a href="https://lean-lang.org/doc/api/Lean/Elab/Tactic/BVDecide.html">bv_decide</a>, <a href="https://arxiv.org/abs/2407.01688">verification-guided development at AWS (Cedar)</a>.</p>
+</div></section>
+
 <section id="platforms"><div class="wrap">
   <p class="eyebrow">Platforms</p>
   <h2>Runs where your machines are.</h2>
@@ -348,7 +379,7 @@ No firewall, DNS or ssh server added.</pre></div>
 </div></section>
 
 <footer><div class="wrap">
-  <a href="https://github.com/tetronos/tetron">GitHub</a><a href="HOWTO.md">How-to</a><a href="CLI_REFERENCE.md">CLI reference</a><a href="SECURITY.md">Security</a><a href="BACKGROUND.md">Background</a><a href="Tetron_AnatomyofaMesh.html">Anatomy of a mesh</a><a href="https://tetronos.github.io/tetron-wm/">tetron-wm desktop</a>
+  <a href="https://github.com/tetronos/tetron">GitHub</a><a href="HOWTO.md">How-to</a><a href="CLI_REFERENCE.md">CLI reference</a><a href="SECURITY.md">Security</a><a href="BACKGROUND.md">Background</a><a href="Tetron_AnatomyofaMesh.html">Anatomy of a mesh</a><a href="FORMAL_VERIFICATION.md">Formal verification</a><a href="Tetron_AboutLean.html">About Lean</a><a href="https://tetronos.github.io/tetron-wm/">tetron-wm desktop</a>
   <p>Mozilla Public License 2.0. A fork of rayfish with a configurable subnet.</p>
 </div></footer>
 
