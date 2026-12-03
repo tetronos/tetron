@@ -3,3 +3,7 @@ defaultTargets = ["TetronFormal"]
 
 [[lean_lib]]
 name = "TetronFormal"
+
+[[lean_exe]]
+name = "tetron_drt"
+root = "TetronFormal.Drt"

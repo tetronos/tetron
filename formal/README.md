@@ -13,6 +13,10 @@ build, the test suite or `reconcile.py`.
   `sorry` or on an axiom outside the allowlist (`propext`,
   `Classical.choice`, `Quot.sound`, and the per-theorem
   `_native.bv_decide` certificate check).
+- `lean/TetronFormal/Drt.lean` builds the `tetron_drt` executable: the same
+  model with a concrete FNV-1a identity hash, reading cases on stdin.
+- `drt.sh` runs the differential test `tests/formal_drt_addressing.rs`
+  (ignored by default) against it.
 - `z3/derive_ip_subnet_check.py` states the derivation properties as Z3
   bit-vector formulas, as a fast first pass. It checks `derive_ip_with_index`
   alone, so its broadcast counterexamples are what `assign_ip` excludes.
@@ -52,6 +56,23 @@ which is unchanged): derivation alone can hit the broadcast address, /31 and
 
 Mutation checked: removing the broadcast skip from the model, or restoring the
 pre-SUBNET-017 shift in the mask, makes the build fail.
+
+## Differential testing
+
+The proofs are about the model, so `drt.sh` checks the model against the real
+code: random cases (all prefixes /0 to /32, biased toward small and nearly
+full subnets, members placed by `assign_ip`, at random in-subnet addresses
+and at arbitrary addresses, and identities that are already members) go
+through `derive_ip_with_index` and `assign_ip` and through `tetron_drt`, and
+every result must be identical. `TETRON_DRT_CASES` and `TETRON_DRT_SEED` set
+the run; a million cases take about two minutes in release mode.
+
+Negative controls: an off-by-one in the collision-index suffix fed to the
+hash, and placing an identity as if it were not already a member, both
+produce mismatches. Skipping `assign_ip`'s full check does not: on a full
+subnet the probing loop returns the same error, because every usable
+address is held (this relies on `MemberList` refusing duplicate addresses;
+the full check is a fast path, not a change in behavior).
 
 ## Trust
 
