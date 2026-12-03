@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.15.11] - 2026-12-02
+
 ### Fixed
 
 - `tetron create --subnet` and `tetron config set subnet` now refuse prefixes outside /1 to /29. A /31 or /32 network gave members addresses outside its own subnet, a /30 had room for only one member, and a /0 gave every member the same address.
