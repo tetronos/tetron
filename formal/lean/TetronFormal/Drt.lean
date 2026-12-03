@@ -1,4 +1,4 @@
-import TetronFormal.Addressing
+import TetronFormal.Tiebreak
 
 /-!
 # Differential-testing driver
@@ -15,6 +15,10 @@ Input lines (space separated, numbers in decimal):
 - `A <identity> <base> <prefix> <me> <n> <id_1> <ip_1> ... <id_n> <ip_n>`
   prints `<ip> <index>` or `ERR`. Member ids are numbers; `me` is the id of
   the identity being placed (0 when it is not a member).
+- `T <base> <prefix> <n> <rank_1> <identity_1> <ip_1> <idx_1> ...` runs the
+  tiebreak model on the roster (in any order; it sorts by rank, the identity's
+  position in byte order) and prints `<rank>:<ip>:<idx>` for every member it
+  returns, placed and unplaced, sorted.
 -/
 
 namespace Tetron.Addressing.Drt
@@ -37,6 +41,27 @@ partial def readMembers : Nat → List String → Option (List Member)
     pure (m :: ms)
   | _, _ => none
 
+partial def readEntries : Nat → List String → Option (List (Entry × String))
+  | 0, _ => some []
+  | n + 1, r :: ident :: ip :: idx :: rest => do
+    let e : Entry := { id := ← r.toNat?, ip := bv (← ip.toNat?), idx := ← idx.toNat? }
+    let es ← readEntries n rest
+    pure ((e, ident) :: es)
+  | _, _ => none
+
+def entryLe (a b : Entry) : Bool :=
+  a.id < b.id || (a.id == b.id &&
+    (a.ip.toNat < b.ip.toNat || (a.ip.toNat == b.ip.toNat && a.idx ≤ b.idx)))
+
+def runTiebreak (base p : Nat) (es : List (Entry × String)) : String :=
+  let ident (id : Nat) : String := match es.find? (·.1.id == id) with
+    | some (_, s) => s
+    | none => ""
+  let sorted := (es.map (·.1)).mergeSort (fun a b => a.id ≤ b.id)
+  let (placed, unplaced) := tiebreak (fun id idx => hashAt (ident id) idx) (bv base) (bv p) sorted
+  let out := (placed ++ unplaced).mergeSort entryLe
+  " ".intercalate (out.map fun e => s!"{e.id}:{e.ip.toNat}:{e.idx}")
+
 def runLine (line : String) : String :=
   match line.splitOn " " with
   | ["D", identity, index, base, p] =>
@@ -53,6 +78,13 @@ def runLine (line : String) : String :=
         | none => "ERR"
       | none => "BADLINE"
     | _, _, _, _ => "BADLINE"
+  | "T" :: base :: p :: n :: rest =>
+    match base.toNat?, p.toNat?, n.toNat? with
+    | some b, some p, some n =>
+      match readEntries n rest with
+      | some es => runTiebreak b p es
+      | none => "BADLINE"
+    | _, _, _ => "BADLINE"
   | _ => "BADLINE"
 
 partial def loop (stdin : IO.FS.Stream) (stdout : IO.FS.Stream) : IO Unit := do

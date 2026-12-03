@@ -57,6 +57,28 @@ which is unchanged): derivation alone can hit the broadcast address, /31 and
 Mutation checked: removing the broadcast skip from the model, or restoring the
 pre-SUBNET-017 shift in the mask, makes the build fail.
 
+## What the tiebreak model shows
+
+`TetronFormal/Tiebreak.lean` models `resolve_ip_tiebreak` on an
+identity-sorted roster with distinct identities.
+
+Proved:
+
+- no two members the tiebreak places share an address, for any roster and any
+  prefix, full subnet or not;
+- no member is dropped: placed plus unplaced is the whole roster.
+
+Counterexample: the tiebreak is not stable under admission order. Two
+identities whose index-0 addresses collide, the higher one admitted first,
+form a valid roster without duplicates; the tiebreak re-seats both from
+scratch in identity order and swaps their addresses
+(`tiebreak_swaps_admitted_roster`). A node does not take its own address from
+the roster, so whether this breaks traffic depends on which nodes apply a
+re-seated roster.
+
+Mutation checked: keeping a stored address without checking that it is free
+makes `tiebreak_nodup` fail.
+
 ## Differential testing
 
 The proofs are about the model, so `drt.sh` checks the model against the real
@@ -66,6 +88,15 @@ and at arbitrary addresses, and identities that are already members) go
 through `derive_ip_with_index` and `assign_ip` and through `tetron_drt`, and
 every result must be identical. `TETRON_DRT_CASES` and `TETRON_DRT_SEED` set
 the run; a million cases take about two minutes in release mode.
+
+The tiebreak test (`TETRON_DRT_TIEBREAK_CASES`, default 200000) gives the
+real `resolve_ip_tiebreak` shuffled rosters, built by real admissions in
+random order or arbitrary (random, out-of-subnet and duplicate addresses),
+and compares its result with the model's as a sorted list of
+`(identity, address, index)`. On the Rust side alone it also requires that the
+result does not depend on input order and that applying the tiebreak twice
+changes nothing. It reports how many admission-built rosters the tiebreak
+changed.
 
 Negative controls: an off-by-one in the collision-index suffix fed to the
 hash, and placing an identity as if it were not already a member, both

@@ -1,6 +1,20 @@
 import TetronFormal
 
 open Tetron.Addressing in
+#print axioms assignIp_free
+open Tetron.Addressing in
+#print axioms tiebreakGo_nodup
+open Tetron.Addressing in
+#print axioms tiebreak_nodup
+open Tetron.Addressing in
+#print axioms tiebreakGo_length
+open Tetron.Addressing in
+#print axioms tiebreak_keeps_all
+open Tetron.Addressing in
+#print axioms admittedHigherFirst_eq
+open Tetron.Addressing in
+#print axioms tiebreak_swaps_admitted_roster
+open Tetron.Addressing in
 #print axioms hostMask_eq_intended
 open Tetron.Addressing in
 #print axioms hostMask_zero
