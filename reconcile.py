@@ -294,7 +294,6 @@ def check_dependency_absence() -> dict:
     (iroh-tor-transport is optional behind the `tor` feature, per MINIMAL-008)."""
     banned = [
         "reqwest",
-        "rustls",
         "self-replace",
         "sha2",
         "semver",

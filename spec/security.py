@@ -2400,3 +2400,48 @@ class ThreadSafeGroupAndUserLookup(Requirement):
     out of the code.
     """
     req_id = "THREADSAFE-LOOKUP-001"
+
+
+class HybridPostQuantumKeyExchange(Requirement):
+    """REQUIREMENT-ID: PQ-KX-001
+
+    No dependencies. PQ-KX-002 and PQ-KX-003 build on it.
+
+    Every peer connection is QUIC over TLS 1.3, and the session keys come
+    from the TLS key exchange. iroh's default `tls-ring` provider offers
+    only classical groups (X25519, P-256, P-384), so recorded traffic can be
+    decrypted later by anyone who breaks X25519, whether by a quantum
+    computer or a classical attack on 256-bit elliptic curves (harvest now,
+    decrypt later).
+
+    **The change:** the daemon endpoint (`transport::create_endpoint_with_alpns`)
+    sets its own rustls crypto provider, `transport::tetron_crypto_provider()`:
+    the aws-lc-rs provider with key exchange groups, in preference order,
+    `X25519MLKEM768`, `X25519`, `SECP256R1`, `SECP384R1`. The group list is
+    set explicitly rather than taken from rustls's `prefer-post-quantum`
+    feature, so it can not change through Cargo feature unification.
+
+    - **Hybrid:** X25519MLKEM768 combines X25519 with ML-KEM-768. The
+      session stays confidential while either one holds, so it is never
+      weaker than the classical exchange it replaces.
+    - **Not a breaking change:** TLS negotiates the group per connection.
+      Two upgraded nodes agree on X25519MLKEM768; an upgraded node and an
+      older node agree on X25519, exactly as before. No ALPN or wire-format
+      change, no protocol version bump, upgrades in any order.
+    - **Scope:** the same provider also serves the endpoint's relay and
+      DNS-over-HTTPS TLS connections; the classical groups stay in the list
+      so servers without post-quantum support still connect.
+    - **Not covered:** peer authentication stays Ed25519 (iroh raw public
+      keys). Hybrid key exchange protects against passive recording, not
+      against an attacker who can forge Ed25519.
+    - **Dependency:** `rustls` becomes a direct dependency (features
+      `aws_lc_rs`, no defaults) to build the provider; CON-M01 exempts it.
+
+    **Tests:** unit test that the provider's first group is X25519MLKEM768
+    and that X25519 is offered; integration tests with two real endpoints:
+    both on the tetron provider negotiate X25519MLKEM768, and a tetron
+    endpoint against an endpoint on iroh's classical ring provider (an
+    older tetron) connects and negotiates X25519.
+    """
+    req_id = "PQ-KX-001"
+

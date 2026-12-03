@@ -50,6 +50,39 @@ pub const TETRON_LISTEN_PORT: u16 = 43737;
 /// pubkey prefix; the version is an independent leading segment.
 pub const MESH_PROTOCOL_VERSION: u32 = 1;
 
+/// PQ-KX-001: the hybrid post-quantum TLS key exchange group (X25519 combined
+/// with ML-KEM-768), as rustls names it.
+pub const HYBRID_KX_GROUP: &str = "X25519MLKEM768";
+
+/// PQ-KX-001: the endpoint's rustls crypto provider. aws-lc-rs, with the key
+/// exchange groups set explicitly (not through rustls's `prefer-post-quantum`
+/// feature, which Cargo feature unification could flip): hybrid
+/// X25519MLKEM768 first, then the classical groups, so an older peer (iroh's
+/// ring provider, classical only) still negotiates X25519 and relay/DNS
+/// servers without post-quantum support still connect.
+pub fn tetron_crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    use rustls::crypto::aws_lc_rs::{default_provider, kx_group};
+    let mut provider = default_provider();
+    provider.kx_groups = vec![
+        kx_group::X25519MLKEM768,
+        kx_group::X25519,
+        kx_group::SECP256R1,
+        kx_group::SECP384R1,
+    ];
+    Arc::new(provider)
+}
+
+/// PQ-KX-001: the TLS key exchange group a connection negotiated, by its
+/// rustls name (e.g. `X25519MLKEM768`, `X25519`). `None` before the
+/// handshake completes.
+pub fn negotiated_key_exchange(conn: &Connection) -> Option<String> {
+    let data = conn
+        .handshake_data()?
+        .downcast::<noq::crypto::rustls::HandshakeData>()
+        .ok()?;
+    data.negotiated_key_exchange_group.map(|g| format!("{g:?}"))
+}
+
 pub fn network_alpn(network_pubkey: &EndpointId) -> Vec<u8> {
     let full = network_pubkey.to_string();
     let prefix = &full[..full.len().min(16)];
@@ -234,6 +267,8 @@ async fn bind_endpoint(
 )> {
     #[allow(unused_mut)]
     let mut builder = Endpoint::builder(presets::N0)
+        // PQ-KX-001: hybrid post-quantum key exchange, classical fallback.
+        .crypto_provider(tetron_crypto_provider())
         .secret_key(secret_key.clone())
         .alpns(alpns.to_vec())
         .clear_ip_transports()
@@ -616,5 +651,82 @@ mod tests {
         // Unrelated failures must not be misclassified as version mismatches.
         assert!(!is_alpn_mismatch("connection timed out"));
         assert!(!is_alpn_mismatch("connection refused"));
+    }
+
+    // --- PQ-KX-001: hybrid post-quantum key exchange ---
+
+    const PQ_TEST_ALPN: &[u8] = b"tetron/pq-kx-test";
+
+    /// A local endpoint on iroh's classical `ring` provider (what an older
+    /// tetron runs), or on tetron's own provider when `tetron` is true.
+    async fn pq_test_endpoint(tetron: bool) -> Endpoint {
+        let mut b = Endpoint::builder(presets::Minimal).alpns(vec![PQ_TEST_ALPN.to_vec()]);
+        if tetron {
+            b = b.crypto_provider(tetron_crypto_provider());
+        }
+        b.bind().await.expect("bind test endpoint")
+    }
+
+    /// Connect `client` to `server` and return the group each side negotiated.
+    async fn pq_negotiate(
+        server: &Endpoint,
+        client: &Endpoint,
+    ) -> (Option<String>, Option<String>) {
+        let addr = server.addr();
+        let srv = server.clone();
+        let accept = tokio::spawn(async move {
+            let conn = srv
+                .accept()
+                .await
+                .expect("incoming")
+                .await
+                .expect("server handshake");
+            negotiated_key_exchange(&conn)
+        });
+        let conn = client
+            .connect(addr, PQ_TEST_ALPN)
+            .await
+            .expect("client connect");
+        let client_kx = negotiated_key_exchange(&conn);
+        let server_kx = accept.await.expect("accept task");
+        (client_kx, server_kx)
+    }
+
+    #[test]
+    fn pq_kx_001_provider_prefers_hybrid_with_classical_fallback() {
+        let names: Vec<String> = tetron_crypto_provider()
+            .kx_groups
+            .iter()
+            .map(|g| format!("{:?}", g.name()))
+            .collect();
+        assert_eq!(names[0], HYBRID_KX_GROUP);
+        assert!(
+            names.iter().any(|n| n == "X25519"),
+            "classical fallback: {names:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn pq_kx_001_two_tetron_endpoints_negotiate_hybrid() {
+        let (a, b) = (pq_test_endpoint(true).await, pq_test_endpoint(true).await);
+        let (client, server) = pq_negotiate(&a, &b).await;
+        assert_eq!(client.as_deref(), Some(HYBRID_KX_GROUP));
+        assert_eq!(server.as_deref(), Some(HYBRID_KX_GROUP));
+    }
+
+    #[tokio::test]
+    async fn pq_kx_001_older_classical_peer_falls_back_to_x25519() {
+        let (new, old) = (pq_test_endpoint(true).await, pq_test_endpoint(false).await);
+        // Both directions: the upgraded node as server and as client.
+        let (c, s) = pq_negotiate(&new, &old).await;
+        assert_eq!(
+            (c.as_deref(), s.as_deref()),
+            (Some("X25519"), Some("X25519"))
+        );
+        let (c, s) = pq_negotiate(&old, &new).await;
+        assert_eq!(
+            (c.as_deref(), s.as_deref()),
+            (Some("X25519"), Some("X25519"))
+        );
     }
 }

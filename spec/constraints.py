@@ -257,7 +257,7 @@ class DependencyAbsenceGate(Constraint):
 
     Anti-regression gate for the MINIMAL removals: Cargo.toml's direct
     dependency sections must not name any dep owned by a removed subsystem:
-    reqwest, rustls, self-replace, sha2, semver, russh, pty-process, uzers,
+    reqwest, self-replace, sha2, semver, russh, pty-process, uzers,
     zbus, inotify, iroh-mdns-address-lookup, indicatif, crossterm,
     unicode-width, humansize, mime_guess, opentelemetry*. (iroh and
     iroh-blobs are core and exempt; iroh-tor-transport is exempt while it
@@ -281,6 +281,10 @@ class DependencyAbsenceGate(Constraint):
     but the banned-dep list here was never updated for them, so an
     accidental re-add of any of the three would have passed this gate
     clean; found and fixed 2026-08-06 during the same audit as CON-002).
+
+    `rustls` was banned with the removed self-update subsystem; PQ-KX-001
+    brings it back as a direct dependency to build the post-quantum crypto
+    provider, so it is no longer on the list.
 
     ENFORCEMENT (reconcile.py): dependency_absence.unexpected_count equals 0.
     """
