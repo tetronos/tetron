@@ -116,7 +116,9 @@ class FormalVerificationDoc(Requirement):
     is proved, what is only tested, and what is not covered, with the trust
     base of the proofs and how to run them. A claim there must name the
     theorem or test that backs it, and must not describe a property as proved
-    when it is only tested.
+    when it is only tested. It is user-facing and must not go stale: no lists
+    of defects found or fixed, no version numbers, case counts or timings;
+    those details are kept outside the published docs.
 
     Depends on FORMAL-002, FORMAL-003, FORMAL-004.
     """
