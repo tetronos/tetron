@@ -1,0 +1,59 @@
+name: Formal
+
+# FORMAL-005: machine-checked models (formal/) and the differential test that
+# ties them to the Rust code. Separate from ci.yml so core never depends on a
+# Lean toolchain.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "formal/**"
+      - "src/addressing.rs"
+      - "src/membership.rs"
+      - "tests/formal_drt_addressing.rs"
+      - ".github/workflows/formal.yml"
+  pull_request:
+    paths:
+      - "formal/**"
+      - "src/addressing.rs"
+      - "src/membership.rs"
+      - "tests/formal_drt_addressing.rs"
+      - ".github/workflows/formal.yml"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  ELAN_VERSION: v4.5.0
+
+jobs:
+  formal:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Lean toolchain itself is pinned by formal/lean/lean-toolchain;
+      # elan installs it on first use.
+      - name: Install elan
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_VERSION}/elan-init.sh" \
+            | sh -s -- -y --no-modify-path --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Proofs and axiom audit
+        run: formal/check.sh
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "formal"
+          cache-on-failure: true
+
+      - name: Differential test (Rust against the Lean model)
+        env:
+          TETRON_DRT_CASES: "200000"
+          TETRON_DRT_TIEBREAK_CASES: "50000"
+        run: formal/drt.sh
