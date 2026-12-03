@@ -1,6 +1,9 @@
 # Z3 triage of derive_ip_with_index (src/addressing.rs). The FNV-1a hash is an
 # arbitrary 32-bit value, so "proved" holds for every identity and collision
-# index. The mask uses Rust release-build shift semantics (amount & 31).
+# index. The mask mirrors subnet_host_mask (u32::MAX >> prefix, 0 at /32).
+# derive_ip_with_index alone is checked: assign_ip additionally skips the
+# broadcast address and new subnets are bounded to /1../29 (see the Lean
+# model), so the counterexamples below are exactly what those guards exclude.
 # Run: uv run --with z3-solver python3 -I derive_ip_subnet_check.py
 from z3 import BitVec, BitVecVal, If, ULE, Solver, sat, Not, And
 
@@ -8,7 +11,7 @@ from z3 import BitVec, BitVecVal, If, ULE, Solver, sat, Not, And
 def rust_host_mask(prefix):
     if prefix >= 32:
         return 0
-    return ((1 << ((32 - prefix) & 31)) - 1) & 0xFFFFFFFF
+    return 0xFFFFFFFF >> prefix
 
 
 def check(prefix):
@@ -35,5 +38,5 @@ def check(prefix):
     return out
 
 
-for p in (0, 1, 8, 16, 24, 30, 31, 32):
+for p in (0, 1, 8, 16, 24, 29, 30, 31, 32):
     print("/%d" % p, check(p))
