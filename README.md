@@ -205,6 +205,7 @@ Reach peers by their **mesh IP**, listed with their hostnames in `tetron status`
 - **Dual-stack, per-network addressing** -- stable IPv4 in each network's own subnet, and stable IPv6 in its own routable `/56` block within `200::/7` (derived from identity *and* network, so the same node gets an unrelated address in each network it joins). Neither is ever transmitted or signed -- always freshly re-derived locally.
 - **NAT traversal** -- direct QUIC connections with hole-punching (via [iroh](https://iroh.computer)), falling back to encrypted relays. A fixed UDP listen port (43737) is port-forwardable for guaranteed direct reachability.
 - **Optional Tor transport** (`--tor` on `create`/`join`) -- mixing Tor and non-Tor peers on the same network is supported.
+- **Machine-checked address assignment** -- the rules that hand each node its overlay address and keep the address map consistent across nodes are proved in Lean 4 (correct subnet, never a reserved or taken address, never a hang, no duplicates, no reshuffling of a valid roster) and checked against the Rust code on every change; see [Formal verification](docs/FORMAL_VERIFICATION.md) for exactly what is proved and what is not.
 - **Custom relay/discovery servers** -- `tetron config set relay|discovery-dns` points at self-hosted infrastructure instead of the n0 defaults.
 
 **Operations:**
@@ -316,7 +317,7 @@ Tetron is a fork derivative of [rayfish](https://github.com/rayfish/rayfish). Up
 
 ## Development
 
-Developed with [Specification-driven development](https://en.wikipedia.org/wiki/Specification-driven_development) using [libspec](https://github.com/drhodes/libspec). Each requirement is a documented class in one of the domain modules under `spec/`; the `reconcile.py` gate enforces automatable constraints. Commits are recorded with `libspec link` so the spec keeps a complete history alongside the code.
+Developed with [Specification-driven development](https://en.wikipedia.org/wiki/Specification-driven_development) using [libspec](https://github.com/drhodes/libspec). Each requirement is a documented class in one of the domain modules under `spec/`; the `reconcile.py` gate enforces automatable constraints. Commits are recorded with `libspec link` so the spec keeps a complete history alongside the code. Selected core functions also have machine-checked Lean 4 models in `formal/`, tied to the Rust code by a differential test ([Formal verification](docs/FORMAL_VERIFICATION.md)).
 
 ## License
 
