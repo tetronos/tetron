@@ -97,6 +97,9 @@ struct Settings {
     log_level: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     path_preference: Option<String>,
+    /// PQ-KX-002: `hybrid-only` or unset (default `hybrid`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key_exchange: Option<String>,
 }
 
 /// Look up the `tetron` group's gid (Linux), if the group exists. Uses the
@@ -642,6 +645,7 @@ fn load_in(dir: &Path) -> Result<AppConfig> {
             selfcapture_mitigation: None,
             log_level: None,
             path_preference: None,
+            key_exchange: None,
         }
     };
 
@@ -694,6 +698,7 @@ fn load_in(dir: &Path) -> Result<AppConfig> {
         selfcapture_mitigation: settings.selfcapture_mitigation,
         log_level: settings.log_level,
         path_preference: settings.path_preference,
+        key_exchange: settings.key_exchange,
         networks,
     })
 }
@@ -778,6 +783,7 @@ fn save_settings_in(dir: &Path, config: &AppConfig) -> Result<()> {
         selfcapture_mitigation: config.selfcapture_mitigation,
         log_level: config.log_level.clone(),
         path_preference: config.path_preference.clone(),
+        key_exchange: config.key_exchange.clone(),
     };
     let path = dir.join(SETTINGS_FILE);
     let contents = toml::to_string_pretty(&settings).context("serializing settings")?;

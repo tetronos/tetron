@@ -2445,3 +2445,39 @@ class HybridPostQuantumKeyExchange(Requirement):
     """
     req_id = "PQ-KX-001"
 
+
+class KeyExchangePolicySetting(Requirement):
+    """REQUIREMENT-ID: PQ-KX-002
+
+    Depends on PQ-KX-001 (needs the hybrid group to be offered at all).
+    Independent of PQ-KX-003.
+
+    PQ-KX-001 keeps a classical fallback so mixed-version networks keep
+    working. Once every node of a fleet is upgraded, that fallback is only
+    a downgrade path. A daemon-wide setting removes it.
+
+    **The setting:** `tetron config set key-exchange <hybrid|hybrid-only>`
+    (`AppConfig::key_exchange`, default `hybrid`). Read at daemon start;
+    changes take effect on `tetron restart`.
+
+    - `hybrid` (default): PQ-KX-001 behavior, classical fallback allowed.
+    - `hybrid-only`: an iroh `EndpointHooks::after_handshake` hook
+      (`transport::KeyExchangePolicyHook`) rejects every peer connection,
+      inbound and outbound, whose negotiated group is not X25519MLKEM768,
+      closing it with a reason naming the policy. The hook sees peer
+      connections only, so relay and DNS-over-HTTPS TLS (metadata only,
+      payload already end-to-end encrypted) are not affected and keep
+      working against servers without post-quantum support.
+    - The decision is the pure `transport::key_exchange_allowed(policy,
+      group)`.
+    - A rejected connection is logged at `warn!` with the peer id and the
+      negotiated group, so an operator can see which node still needs an
+      upgrade.
+
+    **Tests:** `config set/get/unset key-exchange` round trip and rejection
+    of an invalid value; unit tests of `key_exchange_allowed`; integration
+    test: a `hybrid-only` endpoint refuses a classical-only endpoint and
+    accepts a hybrid one.
+    """
+    req_id = "PQ-KX-002"
+

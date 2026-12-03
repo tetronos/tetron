@@ -190,6 +190,7 @@ async fn build_daemon(
             listen_port,
             path_preference.clone(),
             overlay_ip_filter(networks.clone()),
+            app_config.key_exchange_policy(),
         )
         .await?;
 
