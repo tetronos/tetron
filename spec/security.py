@@ -2482,7 +2482,7 @@ class KeyExchangePolicySetting(Requirement):
     req_id = "PQ-KX-002"
 
 
-class KeyExchangeInStatus(Requirement):
+class KeyExchangeLogged(Requirement):
     """REQUIREMENT-ID: PQ-KX-003
 
     Depends on PQ-KX-001. Independent of PQ-KX-002.
@@ -2491,17 +2491,16 @@ class KeyExchangeInStatus(Requirement):
     both to verify PQ-KX-001 and to know when a fleet is ready for
     `key-exchange hybrid-only` (PQ-KX-002).
 
-    **The change:** `ConnectionInfo` (tetron-proto IPC) gains
-    `key_exchange: Option<String>`, the negotiated TLS group name read from
-    the connection's handshake data in `gather_conn_info` (for example
-    `X25519MLKEM768` or `X25519`), `#[serde(default)]` so an older daemon's
-    response still decodes. Plain `tetron status` gains a `pq` column per
-    connected peer: `yes` for a hybrid post-quantum group, `no` otherwise,
-    blank for the local node and offline peers. `--json` carries the group
-    name. Classification is the pure `transport::is_post_quantum_group`.
+    **The change:** the daemon logs one info line per accepted peer
+    connection, from the same iroh `after_handshake` hook as PQ-KX-002:
+    `key exchange <group> with peer`, with the peer's short id and
+    `post_quantum=true|false`. `<group>` is the negotiated TLS group's rustls
+    name (`X25519MLKEM768` hybrid, `X25519` an older peer), `unknown` if none
+    was reported. No IPC, status output or tetron-proto change: add-ons are
+    unaffected. Classification is the pure `transport::is_post_quantum_group`.
+    A refused connection keeps PQ-KX-002's warn line instead.
 
-    **Tests:** unit tests of the group-name and `pq` cell classification;
-    a msgpack decode test showing an older `ConnectionInfo` without the
-    field still decodes.
+    **Tests:** unit test of the group-name classification. Verified live by
+    grepping the daemon log for `key exchange` on mixed-version peers.
     """
     req_id = "PQ-KX-003"

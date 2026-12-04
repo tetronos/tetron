@@ -148,6 +148,13 @@ impl iroh::endpoint::EndpointHooks for KeyExchangePolicyHook {
     async fn after_handshake(&self, conn: &Connection) -> iroh::endpoint::AfterHandshakeOutcome {
         let group = negotiated_key_exchange(conn);
         if key_exchange_allowed(self.policy, group.as_deref()) {
+            // PQ-KX-003: one line per peer connection naming its key exchange.
+            let name = group.as_deref().unwrap_or("unknown");
+            tracing::info!(
+                peer = %conn.remote_id().fmt_short(),
+                post_quantum = is_post_quantum_group(name),
+                "key exchange {name} with peer"
+            );
             return iroh::endpoint::AfterHandshakeOutcome::accept();
         }
         tracing::warn!(
