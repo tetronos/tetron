@@ -45,7 +45,8 @@
 #      copy runs instead, the component is reported as failed.
 #   tui also needs tetron-invite-serve.py (the invite share on the LAN). It is
 #   a plain script, fetched like backup and placed at
-#   /usr/share/tetron/tetron-invite-serve.py, where the tui looks for it. A
+#   /usr/share/tetron/tetron-invite-serve.py (macOS: /usr/local/share/tetron,
+#   since /usr/share is read-only there), where the tui looks for it. A
 #   copy owned by a package is left alone; python3 must be installed to use it.
 #   backup is a plain script rather than a release: it is fetched from the
 #   tetron repository's main branch, with no checksum file, and copied to
@@ -1010,7 +1011,11 @@ install_backup() {
 # tui release binary does not contain it, so it is fetched next to the tui and
 # placed where the tui looks: /usr/share/tetron. A copy owned by a package (the
 # deb ships it) is left alone. An older raw copy is replaced when it differs.
-INVITE_SERVE_DEST="${TETRON_SUITE_INVITE_SERVE_DEST:-/usr/share/tetron/tetron-invite-serve.py}"
+# macOS: /usr/share is read-only (System Integrity Protection), so the script
+# goes to /usr/local/share/tetron, the tui's other search path.
+INVITE_SERVE_DIR=/usr/share/tetron
+[ "$plat_os" = macos ] && INVITE_SERVE_DIR=/usr/local/share/tetron
+INVITE_SERVE_DEST="${TETRON_SUITE_INVITE_SERVE_DEST:-$INVITE_SERVE_DIR/tetron-invite-serve.py}"
 install_invite_serve() {
 	local url tmpdir
 	url="https://raw.githubusercontent.com/tetronos/tetron/main/contrib/tetron-invite-serve.py"
