@@ -6,11 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.15.12] - 2026-12-04
+
 ### Added
 
 - Post-quantum key exchange: peer connections now use the hybrid X25519MLKEM768 key exchange (X25519 combined with ML-KEM-768), so recorded traffic stays confidential even if X25519 is broken later, by a quantum computer or otherwise. Upgraded nodes use it with each other automatically; with a node that is not yet upgraded they fall back to X25519 as before, so nodes can be upgraded one at a time in any order.
 - `tetron config set key-exchange hybrid-only` refuses every peer connection that is not post-quantum, for when all nodes are upgraded. Refused peers are named in the log. Default is `hybrid` (fallback allowed). Applies on `sudo tetron restart`.
 - The daemon log names the key exchange of every peer connection (`key exchange X25519MLKEM768 with peer`, or `X25519` for a peer that needs an upgrade), so `journalctl -u tetron | grep "key exchange"` shows which peers are post-quantum.
+- Note: this protects the encryption of traffic, not identity. Node identity, peer authentication and network signatures are still Ed25519; post-quantum identity is planned for a later release.
 - Machine-checked proofs (Lean 4) of overlay address assignment and the roster tiebreak: a node is always given an address inside its subnet that is not reserved or taken, assigning in a full subnet fails instead of hanging, no two members end up on one address, and a valid roster is never reshuffled. A differential test checks the proofs' models against the real code on every change. See `docs/FORMAL_VERIFICATION.md`.
 
 ### Fixed
