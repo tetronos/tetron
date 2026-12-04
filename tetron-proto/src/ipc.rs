@@ -436,12 +436,6 @@ pub struct ConnectionInfo {
     /// an older daemon's response still decodes.
     #[serde(default)]
     pub via_detail: Option<ViaDetail>,
-    /// The TLS key exchange group this connection negotiated (PQ-KX-003),
-    /// by its rustls name, e.g. `X25519MLKEM768` (hybrid post-quantum) or
-    /// `X25519` (classical, an older peer). `None` from an older daemon.
-    /// `#[serde(default)]` so an older daemon's response still decodes.
-    #[serde(default)]
-    pub key_exchange: Option<String>,
 }
 
 /// Why a connection's `conn_type` isn't `Direct` (PATH-DIAG-004), derived
@@ -1129,7 +1123,6 @@ mod tests {
                         lost_packets: 0,
                         max_datagram_size: Some(1162),
                         via_detail: None,
-                        key_exchange: None,
                         paths: vec![
                             PathCandidateInfo {
                                 conn_type: ConnType::Direct,
@@ -1268,8 +1261,6 @@ mod tests {
         assert_eq!(decoded.max_datagram_size, None);
         assert!(decoded.paths.is_empty());
         assert_eq!(decoded.via_detail, None);
-        // PQ-KX-003: an older daemon reports no key exchange group.
-        assert_eq!(decoded.key_exchange, None);
     }
 
     /// MTU-DIAG-002: same shape one level down. A `PathCandidateInfo` from a
