@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.15.13] - 2026-12-08
+
 ### Security
 
 - serde_json upgraded to 1.0.157 for RUSTSEC-2026-0649, RUSTSEC-2026-0650 (stack overflow parsing untrusted input) and RUSTSEC-2026-0659. `cargo audit` reports no vulnerabilities.
