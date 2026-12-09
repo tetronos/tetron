@@ -150,7 +150,7 @@
 <body>
 <nav><div class="wrap">
   <span class="crumb"><a class="org" href="https://tetronos.github.io/">tetronos</a><span class="sep">/</span><a class="brand" href="#top"><img src="images/icon.png" alt="">tetron</a></span>
-  <span class="links"><a href="#tour">tour</a><a href="#why">why</a><a href="#how">how</a><a href="#proof">proof</a><a href="#platforms">platforms</a><a href="#compare">compare</a><a href="#ecosystem">ecosystem</a><a href="#desktop">desktop</a></span>
+  <span class="links"><a href="#tour">tour</a><a href="#why">why</a><a href="#security">security</a><a href="#how">how</a><a href="#proof">proof</a><a href="#platforms">platforms</a><a href="#compare">compare</a><a href="#ecosystem">ecosystem</a><a href="#desktop">desktop</a></span>
   <button class="tbtn" id="theme" type="button" aria-label="Switch between light and dark theme">light</button>
 <a href="https://github.com/tetronos/tetron">github</a>
 </div></nav>
@@ -171,7 +171,7 @@
   <p class="inspect">Read before you run: <a href="https://raw.githubusercontent.com/tetronos/tetron/main/contrib/install-tetron.ps1">install-tetron.ps1</a></p>
   <p class="apk" style="margin-top:1rem"><a class="btn" href="https://github.com/tetronos/tetron/releases/latest/download/tetron-x86_64-windows.exe">Download for Windows (.exe)</a><span>Self-installing. From an administrator prompt run <code>tetron-x86_64-windows.exe install</code>: it installs the <code>tetron</code> service and adds <code>tetron</code> to PATH.</span></p>
   <p class="apk"><a class="btn" href="https://github.com/tetronos/tetron/releases?q=tetron-mobile-android&amp;expanded=true">Download for Android (.apk)</a><span>Debug build, pre-release: take the newest. Allow installs from your browser to sideload it.</span></p>
-  <div class="pills"><span class="pill">no accounts</span><span class="pill">no open ports</span><span class="pill">end-to-end encrypted</span><span class="pill">invite-only</span><span class="pill">optional Tor and Veilid</span><span class="pill">Linux, macOS, Windows, Android</span><span class="pill">MPL 2.0</span></div>
+  <div class="pills"><span class="pill">no accounts</span><span class="pill">no open ports</span><span class="pill">end-to-end encrypted</span><span class="pill">post-quantum key exchange</span><span class="pill">invite-only</span><span class="pill">optional Tor and Veilid</span><span class="pill">Linux, macOS, Windows, Android</span><span class="pill">MPL 2.0</span></div>
 </div></header>
 
 <section id="tour"><div class="wrap">
@@ -238,6 +238,18 @@ next: tetron join &lt;invite-key&gt;   single-use invite
     <div class="win"><div class="bar"><i></i><i></i><i></i>tor</div><div class="body"><h3>Optional Tor</h3><p>Route a network over Tor with <code>--tor</code>. It needs a local Tor daemon, and Tor and non-Tor peers can share a network.</p></div></div>
     <div class="win"><div class="bar"><i></i><i></i><i></i>veilid</div><div class="body"><h3>Optional Veilid</h3><p>Add the Veilid network as another path with <code>--veilid</code>, through the tetron-veilid companion. Choose one of Tor or Veilid per network.</p></div></div>
   </div>
+</div></section>
+
+<section id="security"><div class="wrap">
+  <p class="eyebrow">Security</p>
+  <h2>Post-quantum encryption in transport.</h2>
+  <p class="lede">Traffic recorded today can be stored and attacked years from now. tetron connections use a hybrid post-quantum key exchange, so a future quantum computer that breaks classical keys still does not open them.</p>
+  <div class="grid">
+    <div class="win"><div class="bar"><i></i><i></i><i></i>kx</div><div class="body"><h3>X25519 + ML-KEM-768</h3><p>The TLS 1.3 handshake combines the classical X25519 with ML-KEM-768, the NIST standard (<a href="https://csrc.nist.gov/pubs/fips/203/final">FIPS 203</a>). An attacker has to break both.</p></div></div>
+    <div class="win"><div class="bar"><i></i><i></i><i></i>default</div><div class="body"><h3>On by default</h3><p>Nothing to set up: peers on tetron 0.15.12 or later use it with each other, direct or relayed. With an older peer the connection falls back to X25519.</p></div></div>
+    <div class="win"><div class="bar"><i></i><i></i><i></i>strict</div><div class="body"><h3>Require it</h3><p><code>tetron config set key-exchange hybrid-only</code> refuses every peer connection that is not post-quantum. The daemon log names the key exchange of each peer.</p></div></div>
+  </div>
+  <p class="note" style="margin-top:1rem">Scope: this protects the confidentiality of traffic. Node identity, peer authentication and network signatures are still Ed25519, which is not post-quantum; that is planned for a later release.</p>
 </div></section>
 
 <section id="how"><div class="wrap">
