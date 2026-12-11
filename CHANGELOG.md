@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.15.14] - 2026-12-10
+
 ### Fixed
 
 - The daemon no longer crashes on start-up (illegal instruction) on x86 CPUs without SSE4.1, such as Atom netbooks and Core 2 processors from before 2008. The chacha20 random number generator, 0.10.1, used an SSE4.1 instruction in its SSE2 code; it is upgraded to 0.10.2, which fixes this ([RustCrypto/stream-ciphers#580](https://github.com/RustCrypto/stream-ciphers/pull/580)). Tested on an Atom N450 with Ubuntu 14.04, which joined a network and passed traffic. Nothing changes on CPUs with SSE4.1, and existing node keys are kept.
