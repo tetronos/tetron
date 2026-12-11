@@ -10,6 +10,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Bounded proofs (Kani) that packet parsing and the IPv4 header checksum never panic or overflow on any input up to 80 and 64 bytes, checked on the real Rust code. See `docs/FORMAL_VERIFICATION.md`.
 
+### Fixed
+
+- The suite installer works on Linux with glibc older than 2.34 (Ubuntu 20.04, Debian 11). It used to fetch add-ons built for glibc 2.34, which then failed in apt. Now core uses its static build, tui its .deb (static since tetron-tui 0.15.6), and every other add-on the portable build its release carries; an add-on without one is skipped with a one-line reason. Hosts with a newer glibc install exactly as before.
+
 ## [0.15.14] - 2026-12-10
 
 ### Fixed

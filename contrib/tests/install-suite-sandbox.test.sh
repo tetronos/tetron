@@ -29,8 +29,16 @@ echo "$VER" > "$FIX/version"
 fake_bin() {
 	printf '#!/bin/sh\ncase "$1" in\n--version | version) echo "%s %s (test)" ;;\ninstall | restart-all) echo "%s $1" >> /fix/actions.log ;;\nesac\n' "$1" "$2" "$1"
 }
+# Portable builds as the real releases have them: webui has none, systray has
+# a -glibc2.31 build instead of a musl one.
 for bin in tetron tetron-webui tetron-tui tetron-systray tetron-hosts tetron-sync-receiver tetron-messageboard; do
-	for asset in "$bin-linux-x86_64" "$bin-linux-x86_64-musl"; do
+	assets="$bin-linux-x86_64"
+	case "$bin" in
+	tetron-webui) ;;
+	tetron-systray) assets="$assets $bin-linux-x86_64-glibc2.31" ;;
+	*) assets="$assets $bin-linux-x86_64-musl" ;;
+	esac
+	for asset in $assets; do
 		fake_bin "$bin" "$VER" > "$FIX/release/$asset"
 		(cd "$FIX/release" && sha256sum "$asset" > "$asset.sha256")
 	done
@@ -48,19 +56,33 @@ case "$url" in
 https://api.github.com/repos/*/releases/latest)
 	name="${url%/releases/latest}"; name="${name##*/}"
 	[ -e "/fix/fail/$name" ] && exit 22
-	printf '{"url": "x", "tag_name": "v%s", "name": "y"}\n' "$(cat /fix/version)" > "$out" ;;
+	{
+		printf '{"url": "x", "tag_name": "v%s", "name": "y", "assets": [' "$(cat /fix/version)"
+		for f in /fix/release/*; do printf '{"name": "%s"}, ' "${f##*/}"; done
+		printf '{"name": "end"}]}\n'
+	} > "$out" ;;
 https://github.com/*/releases/*)
 	asset="${url##*/}"
 	[ -e /fix/fail/interrupt ] && kill -TERM "$PPID"
 	[ -e "/fix/fail/$asset" ] && exit 22
 	cat "/fix/release/$asset" > "$out" || exit 22 ;;
-*/contrib/install-tetron-suite.sh) cat /fix/script > "$out" ;;
+*/contrib/install-tetron-suite.sh | */install.sh) cat /fix/script > "$out" ;;
 */contrib/tetron-invite-serve.py) printf '#!/usr/bin/env python3\nprint(1)\n' > "$out" ;;
 */contrib/tetron-backup.sh) printf '#!/bin/sh\necho backup\n' > "$out" ;;
 *) exit 22 ;;
 esac
 EOF
 printf '#!/bin/sh\nexit 0\n' > "$FIX/bin/systemctl"
+# Test stand-in for getconf: reports the glibc version in /fix/glibc if a case
+# wrote one, else the container's own.
+cat > "$FIX/bin/getconf" <<'EOF'
+#!/bin/sh
+if [ "$1" = GNU_LIBC_VERSION ] && [ -e /fix/glibc ]; then
+	echo "glibc $(cat /fix/glibc)"
+	exit 0
+fi
+exec /usr/bin/getconf "$@"
+EOF
 chmod -R a+rwX "$FIX"
 chmod a+x "$FIX/bin/"* "$FIX/release/"*
 
@@ -70,7 +92,7 @@ run() {
 	local args=()
 	while [ "$1" != "--" ]; do args+=("$1"); shift; done
 	shift
-	rm -f "$FIX/curl.log" "$FIX/actions.log" "$FIX/fail/"*
+	rm -f "$FIX/curl.log" "$FIX/actions.log" "$FIX/fail/"* "$FIX/glibc"
 	OUT="$(docker run --rm "${args[@]}" -v "$FIX:/fix" \
 		-e PATH=/fix/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
 		"$IMAGE" bash -c "$1" 2>&1)"
@@ -169,6 +191,24 @@ mv "$FIX/release/$TUI.sha256.orig" "$FIX/release/$TUI.sha256"
 check "succeeds" has "rc=0"
 check "  binary installed" has "^tetron-tui$"
 check "  not listed as failed" lacks "failed:"
+
+echo "old glibc (Ubuntu 20.04, Debian 11)"
+run -- 'echo 2.31 > /fix/glibc; bash /fix/script --install-tui --install-webui --install-systray; echo "rc=$?"; ls /usr/local/bin'
+check "core uses its musl build" log_has curl.log "/releases/download/v$VER/tetron-linux-x86_64-musl"
+check "  tui uses its musl build" log_has curl.log "/releases/download/v$VER/tetron-tui-linux-x86_64-musl"
+check "  systray uses its glibc 2.31 build" log_has curl.log "/releases/download/v$VER/tetron-systray-linux-x86_64-glibc2.31"
+check "  no gnu build is fetched" log_lacks curl.log "linux-x86_64$"
+check "  webui, with no portable build, is skipped with the reason" has "webui: skipped -- release $VER needs glibc 2.34 or newer and this host has glibc 2.31"
+check "  and not downloaded" log_lacks curl.log "tetron-webui-linux"
+check "  the others are installed" has "^tetron-systray$"
+check "  the run succeeds" has "rc=0"
+
+echo "glibc 2.34 or newer is unchanged"
+run -- 'echo 2.34 > /fix/glibc; bash /fix/script --install-tui --install-webui --install-systray; echo "rc=$?"'
+check "gnu builds are fetched" log_has curl.log "/releases/download/v$VER/tetron-tui-linux-x86_64$"
+check "  no portable build is fetched" log_lacks curl.log "musl\|glibc2.31"
+check "  webui installed" log_has curl.log "/releases/download/v$VER/tetron-webui-linux-x86_64$"
+check "  the run succeeds" has "rc=0"
 
 echo "already up to date"
 run -- 'cp /fix/release/tetron-linux-x86_64 /usr/local/bin/tetron; bash /fix/script --core-only'
