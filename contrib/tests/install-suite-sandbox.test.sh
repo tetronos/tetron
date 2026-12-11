@@ -44,6 +44,22 @@ for bin in tetron tetron-webui tetron-tui tetron-systray tetron-hosts tetron-syn
 	done
 done
 
+# systray also has .debs, as its release does: the normal one and the legacy
+# one built on glibc 2.31, whose version ranks below the normal one.
+# fake_deb <file name> <package version>: a real, installable package.
+fake_deb() {
+	local d="$FIX/debroot"
+	rm -rf "$d" && mkdir -p "$d/DEBIAN" "$d/usr/bin"
+	fake_bin tetron-systray "$VER" > "$d/usr/bin/tetron-systray"
+	chmod 0755 "$d/usr/bin/tetron-systray"
+	printf 'Package: tetron-systray\nVersion: %s\nArchitecture: amd64\nMaintainer: test <test@example.invalid>\nDescription: test\n' "$2" > "$d/DEBIAN/control"
+	dpkg-deb --root-owner-group -b "$d" "$FIX/release/$1" >/dev/null
+	rm -rf "$d"
+	(cd "$FIX/release" && sha256sum "$1" > "$1.sha256")
+}
+fake_deb "tetron-systray_${VER}-1_amd64.deb" "${VER}-1"
+fake_deb "tetron-systray_${VER}-1-glibc2.31_amd64.deb" "${VER}-1~glibc2.31"
+
 cat > "$FIX/bin/curl" <<'EOF'
 #!/bin/sh
 # Test stand-in for curl: serves the fixture directory, logs each URL.
@@ -193,20 +209,26 @@ check "  binary installed" has "^tetron-tui$"
 check "  not listed as failed" lacks "failed:"
 
 echo "old glibc (Ubuntu 20.04, Debian 11)"
-run -- 'echo 2.31 > /fix/glibc; bash /fix/script --install-tui --install-webui --install-systray; echo "rc=$?"; ls /usr/local/bin'
+run -- 'echo 2.31 > /fix/glibc; bash /fix/script --install-tui --install-webui --install-systray; echo "rc=$?"; dpkg-query -W -f "pkg \${Package} \${Version}\n" tetron-systray'
 check "core uses its musl build" log_has curl.log "/releases/download/v$VER/tetron-linux-x86_64-musl"
 check "  tui uses its musl build" log_has curl.log "/releases/download/v$VER/tetron-tui-linux-x86_64-musl"
-check "  systray uses its glibc 2.31 build" log_has curl.log "/releases/download/v$VER/tetron-systray-linux-x86_64-glibc2.31"
+check "  systray uses its legacy .deb" log_has curl.log "/releases/download/v$VER/tetron-systray_${VER}-1-glibc2.31_amd64.deb$"
+check "  which is installed" has "^pkg tetron-systray ${VER}-1~glibc2.31$"
+check "  not the normal .deb" log_lacks curl.log "tetron-systray_${VER}-1_amd64.deb"
 check "  no gnu build is fetched" log_lacks curl.log "linux-x86_64$"
 check "  webui, with no portable build, is skipped with the reason" has "webui: skipped -- release $VER needs glibc 2.34 or newer and this host has glibc 2.31"
 check "  and not downloaded" log_lacks curl.log "tetron-webui-linux"
-check "  the others are installed" has "^tetron-systray$"
 check "  the run succeeds" has "rc=0"
+run -- 'echo 2.31 > /fix/glibc; bash /fix/script --no-core --install-systray --method binary; echo "rc=$?"; ls /usr/local/bin'
+check "--method binary: systray uses its glibc 2.31 raw build" log_has curl.log "/releases/download/v$VER/tetron-systray-linux-x86_64-glibc2.31$"
+check "  and no .deb" log_lacks curl.log "\.deb"
+check "  installed" has "^tetron-systray$"
 
 echo "glibc 2.34 or newer is unchanged"
-run -- 'echo 2.34 > /fix/glibc; bash /fix/script --install-tui --install-webui --install-systray; echo "rc=$?"'
+run -- 'echo 2.34 > /fix/glibc; bash /fix/script --install-tui --install-webui --install-systray; echo "rc=$?"; dpkg-query -W -f "pkg \${Package} \${Version}\n" tetron-systray'
 check "gnu builds are fetched" log_has curl.log "/releases/download/v$VER/tetron-tui-linux-x86_64$"
 check "  no portable build is fetched" log_lacks curl.log "musl\|glibc2.31"
+check "  systray gets the normal .deb" has "^pkg tetron-systray ${VER}-1$"
 check "  webui installed" log_has curl.log "/releases/download/v$VER/tetron-webui-linux-x86_64$"
 check "  the run succeeds" has "rc=0"
 

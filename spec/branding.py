@@ -1278,12 +1278,16 @@ class InstallerOldGlibc(Requirement):
     instead of leaving the gnu builds, which need glibc 2.34, to fail in apt
     (`Depends: libc6 (>= 2.34)`). The glibc version comes from `getconf
     GNU_LIBC_VERSION`. Core takes its static musl build. tui keeps its .deb,
-    which holds a static musl binary. Every other add-on takes the portable
-    raw build its release carries, `-musl` first, then `-glibc2.31`; one with
-    neither is skipped with one line naming the release, the needed glibc
+    which holds a static musl binary. Every other add-on takes, for the .deb
+    method, its release's legacy .deb (`<pkg>_<version>-1-glibc2.31_<arch>.deb`,
+    package version `<version>-1~glibc2.31`, built on glibc 2.31 so apt
+    brings its libraries), and for the binary method the portable raw build
+    its release carries, `-musl` first, then `-glibc2.31`; one with neither
+    is skipped with one line naming the release, the needed glibc
     and the host's, and the run does not count it as failed. A package-owned
     copy is never overwritten on this path. Hosts with glibc 2.34 or newer,
-    and hosts without glibc (Alpine, macOS), are unchanged. Covered by the
+    and hosts without glibc (Alpine, macOS), are unchanged, and the normal
+    .deb lookup never picks a `-glibc*` legacy .deb. Covered by the
     "old glibc" and "glibc 2.34 or newer is unchanged" cases of
     `contrib/tests/install-suite-sandbox.test.sh`.
     """
