@@ -113,8 +113,12 @@
 #                            defaults?" question. core is included unless
 #                            --no-core is given.
 #   --musl                   use the statically linked (musl) build of core.
-#                            Chosen automatically on Alpine Linux, and when
-#                            the installed tetron is already a static build.
+#                            Chosen automatically on Alpine Linux, when the
+#                            installed tetron is already a static build, and
+#                            on glibc older than 2.34 (Ubuntu 20.04, Debian
+#                            11). There, each add-on also uses its release's
+#                            portable build (-musl or -glibc2.31), or is
+#                            skipped with the reason if it has none.
 #   --method auto|binary|deb how to install each component. binary copies
 #                            the raw release binary as described above.
 #                            deb installs the release .deb with apt-get
@@ -583,7 +587,43 @@ musl_reason() {
 		echo "Alpine host"
 	elif dest_is_static "$dest"; then
 		echo "existing install is statically linked"
+	elif [ -n "$OLD_GLIBC" ]; then
+		echo "glibc $OLD_GLIBC is older than 2.34"
 	fi
+}
+
+# Old glibc (PORTABILITY-006): the gnu builds need glibc 2.34 or newer. On an
+# older host (Ubuntu 20.04, Debian 11) each add-on uses a portable build from
+# its release (-musl, else -glibc2.31) or is skipped with the reason, never
+# left to fail in apt. Hosts with glibc 2.34 or newer, or without glibc
+# (Alpine, macOS), take none of these paths.
+# host_old_glibc: prints the host glibc version if it is older than 2.34.
+host_old_glibc() {
+	local v major minor
+	v="$(getconf GNU_LIBC_VERSION 2>/dev/null)" || return 0
+	v="${v#glibc }"
+	major="${v%%.*}" minor="${v#*.}"
+	minor="${minor%%.*}"
+	case "$major$minor" in '' | *[!0-9]*) return 0 ;; esac
+	if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 34 ]; }; then
+		echo "$v"
+	fi
+}
+OLD_GLIBC=""
+[ "$plat_os" = linux ] && OLD_GLIBC="$(host_old_glibc)"
+# The .deb of these holds a static musl binary, so it installs on old glibc.
+deb_is_portable() { case "$1" in core | tui) echo 1 ;; *) echo 0 ;; esac; }
+# portable_suffix_from_json <asset>: read a release JSON on stdin, print the
+# suffix of its portable build of <asset> (-musl, then -glibc2.31), or nothing.
+portable_suffix_from_json() {
+	local json s
+	json="$(cat)"
+	for s in -musl -glibc2.31; do
+		if printf '%s' "$json" | grep -q "\"name\": *\"$1$s\""; then
+			echo "$s"
+			return
+		fi
+	done
 }
 
 # --- per-component settings ---
@@ -1085,6 +1125,19 @@ for comp in "${COMPONENTS[@]}"; do
 		[ -n "$deb_asset" ] && have_deb=1
 	fi
 	method="$(choose_method "$comp" "$dest" "$have_deb")"
+	# Old glibc (PORTABILITY-006): a .deb other than core's and tui's fails in
+	# apt, and so does a gnu binary; take the release's portable build or skip.
+	portable=""
+	if [ -n "$OLD_GLIBC" ] && [ "$comp" != core ] \
+		&& ! { [ "$method" = deb ] && [ "$(deb_is_portable "$comp")" -eq 1 ]; }; then
+		portable="$(printf '%s' "$release" | portable_suffix_from_json "$(component_binary "$comp")-${PLATFORM}")"
+		if [ -z "$portable" ]; then
+			log_warn "$comp: skipped -- release $latest needs glibc 2.34 or newer and this host has glibc $OLD_GLIBC"
+			skipped="$skipped $comp"
+			continue
+		fi
+		[ "$method" = deb ] && method="$(choose_method "$comp" "$dest" 0)"
+	fi
 	origin="$(component_origin "$dest")"
 	# A raw copy first on PATH hides a package copy: report it every run
 	# (--check included); removal is only ever offered at install time.
@@ -1108,6 +1161,9 @@ for comp in "${COMPONENTS[@]}"; do
 			asset="${asset}-musl"
 			log_info "$comp: selecting musl asset ($reason)"
 		fi
+	elif [ -n "$portable" ]; then
+		asset="${asset}${portable}"
+		log_info "$comp: selecting $asset (glibc $OLD_GLIBC is older than 2.34)"
 	fi
 
 	status="$comp: installed=${current:-none} latest=$latest origin=$origin"
