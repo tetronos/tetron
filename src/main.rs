@@ -471,7 +471,12 @@ fn init_tracing(to_file: bool) -> LogGuard {
                     .build(logdir::log_dir())
                 {
                     Ok(appender) => {
-                        let (writer, guard) = tracing_appender::non_blocking(appender);
+                        // The default queue holds 128000 lines (4 MB of slots, all touched at start); a small cap
+                        // saves that memory on 1 GB VMs, at the cost of dropping lines if the disk stalls.
+                        let (writer, guard) =
+                            tracing_appender::non_blocking::NonBlockingBuilder::default()
+                                .buffered_lines_limit(2048)
+                                .finish(appender);
                         let layer = tracing_subscriber::fmt::layer()
                             .with_ansi(false)
                             .with_writer(writer);
