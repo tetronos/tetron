@@ -390,10 +390,19 @@ deb_arch_for() {
 # deb_asset_from_json <package> <deb arch>: read a GitHub release JSON on
 # stdin, print the name of its `<package>_<version>-<rev>_<arch>.deb` asset
 # (never the .sha256 sibling), or nothing. Matching on the asset list means a
-# packaging-only revision bump (-2) is found without guessing.
+# packaging-only revision bump (-2) is found without guessing. A legacy .deb
+# (name ending -glibc2.31_<arch>.deb, PORTABILITY-006) is never picked here.
 deb_asset_from_json() {
 	local pkg="$1" debarch="$2"
-	grep -o "\"name\": *\"${pkg}_[^\"]*_${debarch}\.deb\"" | sed -E 's/.*"([^"]+)"$/\1/' | head -1
+	grep -o "\"name\": *\"${pkg}_[^\"]*_${debarch}\.deb\"" | grep -v -- "-glibc[0-9.]*_${debarch}\.deb\"" \
+		| sed -E 's/.*"([^"]+)"$/\1/' | head -1
+}
+
+# legacy_deb_asset_from_json <package> <deb arch>: the release's legacy .deb,
+# built on glibc 2.31 for hosts with an older glibc (PORTABILITY-006), or nothing.
+legacy_deb_asset_from_json() {
+	local pkg="$1" debarch="$2"
+	grep -o "\"name\": *\"${pkg}_[^\"]*-glibc2\.31_${debarch}\.deb\"" | sed -E 's/.*"([^"]+)"$/\1/' | head -1
 }
 
 # deb_supported: true where the .deb method can work -- Linux with dpkg and
@@ -1126,17 +1135,30 @@ for comp in "${COMPONENTS[@]}"; do
 	fi
 	method="$(choose_method "$comp" "$dest" "$have_deb")"
 	# Old glibc (PORTABILITY-006): a .deb other than core's and tui's fails in
-	# apt, and so does a gnu binary; take the release's portable build or skip.
+	# apt, and so does a gnu binary. Take the release's legacy .deb (built on
+	# glibc 2.31; apt brings its libraries) for the .deb method, its portable
+	# raw build for the binary method, or skip.
 	portable=""
 	if [ -n "$OLD_GLIBC" ] && [ "$comp" != core ] \
 		&& ! { [ "$method" = deb ] && [ "$(deb_is_portable "$comp")" -eq 1 ]; }; then
 		portable="$(printf '%s' "$release" | portable_suffix_from_json "$(component_binary "$comp")-${PLATFORM}")"
-		if [ -z "$portable" ]; then
+		legacy_deb=""
+		if [ "$METHOD" != binary ] && [ -n "$DEB_ARCH" ] && deb_supported; then
+			legacy_deb="$(printf '%s' "$release" | legacy_deb_asset_from_json "$(component_binary "$comp")" "$DEB_ARCH")"
+		fi
+		if [ -n "$legacy_deb" ]; then
+			deb_asset="$legacy_deb" have_deb=1
+			method="$(choose_method "$comp" "$dest" 1)"
+		elif [ "$method" = deb ]; then
+			method="$(choose_method "$comp" "$dest" 0)"
+		fi
+		if [ "$method" = deb ]; then
+			log_info "$comp: selecting $legacy_deb (glibc $OLD_GLIBC is older than 2.34)"
+		elif [ -z "$portable" ]; then
 			log_warn "$comp: skipped -- release $latest needs glibc 2.34 or newer and this host has glibc $OLD_GLIBC"
 			skipped="$skipped $comp"
 			continue
 		fi
-		[ "$method" = deb ] && method="$(choose_method "$comp" "$dest" 0)"
 	fi
 	origin="$(component_origin "$dest")"
 	# A raw copy first on PATH hides a package copy: report it every run
@@ -1163,7 +1185,7 @@ for comp in "${COMPONENTS[@]}"; do
 		fi
 	elif [ -n "$portable" ]; then
 		asset="${asset}${portable}"
-		log_info "$comp: selecting $asset (glibc $OLD_GLIBC is older than 2.34)"
+		[ "$method" = deb ] || log_info "$comp: selecting $asset (glibc $OLD_GLIBC is older than 2.34)"
 	fi
 
 	status="$comp: installed=${current:-none} latest=$latest origin=$origin"
