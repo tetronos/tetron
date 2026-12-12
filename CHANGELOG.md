@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.15.15] - 2026-12-12
+
+### Changed
+
+- The daemon's file log queue is capped at 2048 lines (the default held 128000 slots, 4 MB allocated and touched at start). The daemon uses 3.7 MB less memory; lines are dropped only if the disk stalls.
+
 ### Added
 
 - Bounded proofs (Kani) that packet parsing and the IPv4 header checksum never panic or overflow on any input up to 80 and 64 bytes, checked on the real Rust code. See `docs/FORMAL_VERIFICATION.md`.
