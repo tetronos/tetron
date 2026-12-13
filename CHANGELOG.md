@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Performance
+
+- Less CPU per packet: the daemon no longer records a log span for every UDP packet it sends.
+
 ## [0.15.16] - 2026-12-12
 
 ### Changed
