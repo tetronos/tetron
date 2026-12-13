@@ -32,6 +32,8 @@ pub async fn run_daemon(token: CancellationToken, stats: Arc<ForwardMetrics>) ->
     // standby` toggle only the data plane after this; connections persist
     // across `standby` so the node stays online to peers. Each network's TUN
     // is created as part of this call (MULTISEG-003), not before it.
+    // TUN-LOSS-001: from here on a lost TUN device ends the daemon.
+    daemon.fatal.arm();
     daemon.connect_all_networks().await;
     daemon.spawn_veilid_identity_watcher();
     daemon.spawn_veilid_member_identity_watcher();
@@ -85,6 +87,10 @@ pub async fn run_daemon(token: CancellationToken, stats: Arc<ForwardMetrics>) ->
     // promptly so the new daemon comes up fast.
     daemon.endpoint.close().await;
 
+    // TUN-LOSS-001: exit non-zero so the service manager restarts the daemon.
+    if let Some(reason) = daemon.fatal.take() {
+        anyhow::bail!(reason);
+    }
     result
 }
 
@@ -250,6 +256,7 @@ async fn build_daemon(
         stats: stats.clone(),
         networks,
         shutdown_token: token.clone(),
+        fatal: Arc::default(),
         blob_store,
         protocol_router: protocol_router.clone(),
         promote_rx: std::sync::Mutex::new(Some(promote_rx)),

@@ -6,10 +6,14 @@
 // These support the desktop TUN setup (address/route/link configuration via
 // `ifconfig`/`ip`/netlink) and the CGNAT preflight, none of which compile on
 // Android where the packet interface is a `VpnService` fd.
-#[cfg(not(target_os = "android"))]
 use std::net::{Ipv4Addr, Ipv6Addr};
+#[cfg(not(target_os = "android"))]
+#[cfg(target_os = "linux")]
+use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
 #[cfg(not(any(target_os = "android", windows)))]
 use std::process::Command;
+#[cfg(target_os = "linux")]
+use tokio::io::{Interest, unix::AsyncFd};
 
 #[cfg(not(target_os = "android"))]
 use anyhow::Context;
@@ -64,6 +68,10 @@ const TUN_MTU: u16 = 1280;
 #[cfg(not(target_os = "android"))]
 pub struct TunReader {
     reader: DeviceReader,
+    /// TUN-LOSS-001: reports the device's removal, which never makes it
+    /// readable.
+    #[cfg(target_os = "linux")]
+    removed: AsyncFd<OwnedFd>,
 }
 
 /// Write half of the TUN device. Owned by [`forward::spawn_tun_writer`].
@@ -293,8 +301,20 @@ pub async fn create(
         tracing::warn!(error = %e, "failed to configure IPv6 on TUN (IPv6 routing will not work)");
     }
 
+    #[cfg(target_os = "linux")]
+    let removed = {
+        // SAFETY: `device` owns the descriptor and outlives this borrow.
+        let fd = unsafe { BorrowedFd::borrow_raw(device.as_raw_fd()) };
+        AsyncFd::with_interest(fd.try_clone_to_owned()?, Interest::ERROR)?
+    };
+
     let (writer, reader) = device.split()?;
-    Ok((TunReader { reader }, TunWriter { writer }, tun_name))
+    let reader = TunReader {
+        reader,
+        #[cfg(target_os = "linux")]
+        removed,
+    };
+    Ok((reader, TunWriter { writer }, tun_name))
 }
 
 /// Interface metric of a tetron adapter (WIN-048), both families.
@@ -702,6 +722,16 @@ impl TunRead for TunReader {
     /// of `buf` without zeroing or reallocating. The caller MUST ensure `buf`
     /// has at least one MTU of spare capacity. Returns the number of bytes read.
     async fn read_into(&mut self, buf: &mut bytes::BytesMut) -> anyhow::Result<usize> {
+        #[cfg(target_os = "linux")]
+        let n = tokio::select! {
+            biased;
+            n = self.reader.read_buf(buf) => n?,
+            removed = self.removed.ready(Interest::ERROR) => {
+                drop(removed?);
+                anyhow::bail!("TUN device was removed");
+            }
+        };
+        #[cfg(not(target_os = "linux"))]
         let n = self.reader.read_buf(buf).await?;
         Ok(n)
     }

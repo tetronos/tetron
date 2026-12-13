@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- If a network's TUN device fails (for example it is deleted), the daemon now exits with an error so the service manager restarts it. It used to stay up, look healthy and send nothing on that network.
+
 ### Performance
 
 - Less CPU per packet: the daemon no longer records a log span for every UDP packet it sends.
