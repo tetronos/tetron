@@ -25,10 +25,21 @@ pub fn set_handle(handle: Handle) {
     let _ = HANDLE.set(handle);
 }
 
-/// Builds the same `"info,tetron={level}"` filter directive `init_tracing()`
-/// computes at startup when `RUST_LOG` is unset.
+/// LOG-007: iroh opens an INFO span for every UDP send in
+/// `iroh::socket::transports`, which logs nothing at info itself. Its
+/// submodules keep `info`.
+const QUIET_HOT_PATH: &str = "iroh::socket::transports=warn,\
+iroh::socket::transports::relay=info,iroh::socket::transports::ip=info,\
+iroh::socket::transports::custom=info";
+
+/// The file-log filter directive for `level`, used at startup by
+/// `init_tracing()` when `RUST_LOG` is unset and by the live reload.
+pub fn filter_directives(level: &str) -> String {
+    format!("info,tetron={level},{QUIET_HOT_PATH}")
+}
+
 fn build_filter(level: &str) -> Result<EnvFilter> {
-    EnvFilter::try_new(format!("info,tetron={level}"))
+    EnvFilter::try_new(filter_directives(level))
         .map_err(|e| anyhow::anyhow!("invalid log level {level:?}: {e}"))
 }
 
@@ -54,6 +65,27 @@ mod tests {
     fn build_filter_accepts_every_valid_level() {
         for level in ["trace", "debug", "info", "warn", "error"] {
             assert!(build_filter(level).is_ok(), "level {level} should parse");
+        }
+    }
+
+    /// LOG-007: iroh's per-send span is off at every `log-level`, while its
+    /// submodules and the rest of iroh still log at info.
+    #[test]
+    fn every_level_quiets_only_the_iroh_send_span() {
+        use tracing::{Level, enabled};
+        use tracing_subscriber::layer::SubscriberExt;
+
+        for level in ["trace", "debug", "info", "warn", "error"] {
+            let filter = build_filter(level).unwrap();
+            let subscriber = tracing_subscriber::registry().with(filter);
+            tracing::subscriber::with_default(subscriber, || {
+                assert!(!enabled!(target: "iroh::socket::transports", Level::INFO));
+                assert!(enabled!(target: "iroh::socket::transports", Level::WARN));
+                assert!(enabled!(target: "iroh::socket::transports::relay::actor", Level::INFO));
+                assert!(enabled!(target: "iroh::socket::transports::ip", Level::INFO));
+                assert!(enabled!(target: "iroh::socket::transports::custom", Level::INFO));
+                assert!(enabled!(target: "iroh::endpoint", Level::INFO));
+            });
         }
     }
 

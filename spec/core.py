@@ -4056,3 +4056,27 @@ class LaptopFleetIntent(UserStory):
     """
     brief_title = "Laptop fleet operation"
     priority = "high"
+
+
+# --------------------------------------------------------------------------
+# Hot-path log cost
+# --------------------------------------------------------------------------
+
+class QuietIrohSendSpan(Requirement):
+    """REQUIREMENT-ID: LOG-007
+
+    iroh opens an INFO span for every UDP send (`#[instrument]` on
+    `TransportsSender::poll_send`, module `iroh::socket::transports`). No
+    tetron filter turns it off, so the span is built per packet and nobody
+    reads it: that module logs no INFO event.
+
+    The default file filter, at every `log-level`, adds
+    `iroh::socket::transports=warn` and keeps the `relay`, `ip` and `custom`
+    submodules at `info`, so their lines are unchanged. The startup filter
+    (`main::init_tracing`) and the live reload (`log_reload`) use the same
+    builder, so `tetron config set log-level` can not bring the span back.
+    The console layer sits behind the same global filter and needs no change.
+    `RUST_LOG`, when set, replaces the whole directive as before.
+    """
+
+    req_id = "LOG-007"

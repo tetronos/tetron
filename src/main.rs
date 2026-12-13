@@ -426,7 +426,9 @@ fn init_tracing(to_file: bool) -> LogGuard {
     // wrong; an operator chasing a live issue opts in via the config key).
     let global_filter =
         tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-            tracing_subscriber::EnvFilter::new(format!("info,tetron={}", config::log_level()))
+            tracing_subscriber::EnvFilter::new(tetron::log_reload::filter_directives(
+                &config::log_level(),
+            ))
         });
     // LOG-004: wrap the ceiling filter in a reload layer so a running daemon
     // can pick up `tetron config set log-level` without a restart. The
