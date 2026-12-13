@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.15.17] - 2026-12-13
+
 ### Fixed
 
 - A new release becomes "latest" only after all its files are uploaded. For some minutes after each release, download links to `latest` could fail.
