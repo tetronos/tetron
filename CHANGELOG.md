@@ -8,6 +8,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A new release becomes "latest" only after all its files are uploaded. For some minutes after each release, download links to `latest` could fail.
 - If a network's TUN device fails (for example it is deleted), the daemon now exits with an error so the service manager restarts it. It used to stay up, look healthy and send nothing on that network.
 
 ### Performance

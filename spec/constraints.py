@@ -408,6 +408,20 @@ class DebReleaseWiringGate(Constraint):
     enforcement_logic = "{{ deb_release.valid }}"
 
 
+class ReleaseLatestWiringGate(Constraint):
+    """CONSTRAINT-ID: CON-PKG03
+
+    RELEASE-LATEST-001 guard: every release upload step in
+    `.github/workflows/release.yml` sets `make_latest: false`, and
+    `mark-latest` needs every job that has such a step and marks the release
+    latest.
+
+    ENFORCEMENT (reconcile.py): release_latest.valid is true.
+    """
+    constraint_id = "CON-PKG03"
+    enforcement_logic = "{{ release_latest.valid }}"
+
+
 class SuiteInstallerShellTestsGate(Constraint):
     """CONSTRAINT-ID: CON-PKG02
 
