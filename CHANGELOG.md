@@ -9,6 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - A command whose output reader goes away, such as `tetron status | head`, now ends quietly instead of panicking with `Broken pipe`.
+- A coordinator with 10 or more connected peers could no longer publish its network record, so new joiners read a stale one. The record now lists at most 9 peers, the publisher first.
 
 ## [0.15.17] - 2026-12-13
 

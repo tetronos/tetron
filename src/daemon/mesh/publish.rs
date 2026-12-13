@@ -111,14 +111,13 @@ pub(crate) fn spawn_network_publisher(
                 (s.generation, hash)
             };
             if dht_read_before_write(&client, net_pubkey, generation, hash).await {
-                let mut seed_peers: Vec<EndpointId> = peers
-                    .peers_for_network(&network_name)
-                    .into_iter()
-                    .map(|(id, _)| id)
-                    .collect();
-                seed_peers.push(endpoint_id);
-                seed_peers.sort_by_key(|id| id.to_string());
-                seed_peers.dedup();
+                let seed_peers = crate::dht::seed_peer_list(
+                    endpoint_id,
+                    peers
+                        .peers_for_network(&network_name)
+                        .into_iter()
+                        .map(|(id, _)| id),
+                );
 
                 match crate::dht::publish_network(
                     &client,
@@ -193,14 +192,13 @@ pub(crate) fn spawn_lazy_publisher(
             if last_published != Some(hash)
                 && dht_read_before_write(&client, net_pubkey, generation, hash).await
             {
-                let mut seed_peers: Vec<EndpointId> = peers
-                    .peers_for_network(&network_name)
-                    .into_iter()
-                    .map(|(id, _)| id)
-                    .collect();
-                seed_peers.push(endpoint_id);
-                seed_peers.sort_by_key(|id| id.to_string());
-                seed_peers.dedup();
+                let seed_peers = crate::dht::seed_peer_list(
+                    endpoint_id,
+                    peers
+                        .peers_for_network(&network_name)
+                        .into_iter()
+                        .map(|(id, _)| id),
+                );
                 match crate::dht::publish_network(
                     &client,
                     &net_secret_key,
@@ -272,17 +270,15 @@ impl MeshManager {
         if let (Some(hash), Some(key)) = (hash, net_key)
             && let Ok(client) = dht::create_pkarr_client(&self.endpoint)
         {
-            let mut seed_peers: Vec<EndpointId> = self
-                .networks
-                .get(network)
-                .map(|h| h.peers.peers_for_network(network))
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(id, _)| id)
-                .collect();
-            seed_peers.push(self.endpoint.id());
-            seed_peers.sort_by_key(|id| id.to_string());
-            seed_peers.dedup();
+            let seed_peers = crate::dht::seed_peer_list(
+                self.endpoint.id(),
+                self.networks
+                    .get(network)
+                    .map(|h| h.peers.peers_for_network(network))
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(id, _)| id),
+            );
             if let Err(e) =
                 dht::publish_network(&client, &key, &hash, generation, &seed_peers).await
             {

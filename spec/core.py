@@ -4108,3 +4108,23 @@ class TunLossExitsDaemon(Requirement):
     """
 
     req_id = "TUN-LOSS-001"
+
+
+class DhtSeedPeerCap(Requirement):
+    """REQUIREMENT-ID: DHT-SEEDCAP-001
+
+    A pkarr record holds at most 1000 bytes of DNS packet, and each seed peer
+    takes about 79. Listing every connected peer made the record impossible to
+    build from 11 entries on, so a coordinator with 10 or more connected peers
+    stopped updating it and joiners read a stale roster hash.
+
+    A record lists at most `MAX_SEED_PEERS` (9) seeds, which leaves room for
+    the largest generation number. `dht::seed_peer_list` builds the list for
+    every publisher that names connected peers: the publisher's own id first,
+    because it certainly serves the roster blob and readers try seeds in
+    order, then the other peers, sorted, without duplicates, up to the cap.
+    `encode_network_record` also truncates, so no caller can build a record
+    that is too large.
+    """
+
+    req_id = "DHT-SEEDCAP-001"
