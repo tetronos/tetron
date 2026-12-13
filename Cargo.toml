@@ -1,6 +1,6 @@
 [package]
 name = "tetron"
-version = "0.15.15"
+version = "0.15.16"
 edition = "2024"
 rust-version = "1.91"
 authors = ["Dario", "ErikAllanKincaid"]
@@ -88,7 +88,7 @@ tor = ["dep:iroh-tor-transport"]
 veilid = ["dep:veilid-transport"]
 
 [dependencies]
-tetron-proto = { path = "tetron-proto", version = "0.15.15" }
+tetron-proto = { path = "tetron-proto", version = "0.15.16" }
 anyhow = "1"
 blake3 = { version = "1", features = ["serde"] }
 bytes = "1"
