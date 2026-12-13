@@ -605,6 +605,9 @@ async fn main() -> Result<()> {
     }
     // Keep the appender guard alive for the whole process so file logs flush.
     let _log_guard = init_tracing(matches!(cli.command, Command::Daemon { .. }));
+    if !matches!(cli.command, Command::Daemon { .. }) {
+        install_closed_pipe_hook();
+    }
 
     match cli.command {
         Command::Leave { network, force } => ipc_leave(&network, force).await,

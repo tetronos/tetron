@@ -1444,3 +1444,29 @@ class JoinReadsInviteFromFile(Requirement):
     """
 
     req_id = "JOIN-INPUT-002"
+
+
+class CliExitsQuietlyOnClosedPipe(Requirement):
+    """REQUIREMENT-ID: CLI-PIPE-001
+
+    A CLI command whose output reader goes away (`tetron status | head`,
+    quitting a pager early) ends quietly instead of panicking.
+
+    **Behavior:**
+    - A write to stdout or stderr that fails because the pipe is closed ends
+      the process with exit code 0, with no panic message and no backtrace
+      hint. Applies to every client command, `completions` included, on
+      Linux, macOS and Windows.
+    - Any other output failure (a full disk, for example) is still reported
+      as before.
+    - `tetron daemon` is not affected: its panics stay fail-fast.
+    - The signal disposition of SIGPIPE is left as Rust sets it, so a write
+      to the daemon's IPC socket still returns an error.
+
+    **Shape:** a pure `is_closed_pipe_panic(message: &str) -> bool`,
+    unit-tested, used by a panic hook installed for client commands only; an
+    integration test runs the binary with a stdout pipe whose reader is
+    already closed.
+    """
+
+    req_id = "CLI-PIPE-001"

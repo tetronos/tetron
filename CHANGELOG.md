@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A command whose output reader goes away, such as `tetron status | head`, now ends quietly instead of panicking with `Broken pipe`.
+
 ## [0.15.17] - 2026-12-13
 
 ### Fixed
