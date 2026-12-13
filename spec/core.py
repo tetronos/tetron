@@ -3486,6 +3486,13 @@ class ReleaseProfileBuiltForSize(Requirement):
     33.1 to 22.5 MB, transfer CPU time per GB unchanged within measurement
     noise, idle wakeups unchanged.
 
+    The static musl builds that ship gave the same saving (x86_64 and
+    arm64: 8 to 11 MB less idle PSS, transfer CPU time per GB the same or
+    lower). **Cost:** idle CPU time is somewhat higher, up to about a third
+    more on some machines (at most about 0.5% of an Atom N450 core). The
+    cause is `opt-level = "s"`; `lto` alone does not show it but saves only
+    about 4 MB.
+
     `panic` stays unset (unwind), as before. `overflow-checks` stays unset.
     The profile does not reach crates that use tetron as a library; Cargo
     reads profiles only from the workspace being built.
