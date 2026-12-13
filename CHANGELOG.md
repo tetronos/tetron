@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Release binaries are built for size (fat link-time optimization, one codegen unit, optimization level `s`). The program is much smaller and the daemon uses less memory. No feature, protocol or config change.
+
 ## [0.15.15] - 2026-12-12
 
 ### Changed
