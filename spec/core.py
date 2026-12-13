@@ -3472,6 +3472,28 @@ class ReleaseBinaryOptionalTransports(Requirement):
     req_id = "RELEASE-FEATURES-001"
 
 
+class ReleaseProfileBuiltForSize(Requirement):
+    """REQUIREMENT-ID: RELEASE-PROFILE-001
+
+    Release builds set `lto = "fat"`, `codegen-units = 1` and
+    `opt-level = "s"` in `Cargo.toml`'s `[profile.release]`, next to
+    `strip = "symbols"`.
+
+    **Why:** most of the idle daemon's memory is the program file itself
+    (about 23 of 31 MB PSS, 2026-12-12), so a smaller program is the largest
+    saving left for low-resource machines. Measured on x86_64 glibc builds of
+    v0.15.15 with `--features tor,veilid`: binary 32.8 to 17.4 MB, idle PSS
+    33.1 to 22.5 MB, transfer CPU time per GB unchanged within measurement
+    noise, idle wakeups unchanged.
+
+    `panic` stays unset (unwind), as before. `overflow-checks` stays unset.
+    The profile does not reach crates that use tetron as a library; Cargo
+    reads profiles only from the workspace being built.
+    """
+
+    req_id = "RELEASE-PROFILE-001"
+
+
 # --------------------------------------------------------------------------
 # Transport path selection (RELAY-*, PATHPREF-*)
 #

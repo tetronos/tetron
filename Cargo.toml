@@ -71,8 +71,13 @@ tokio-socks = { path = "vendor/tokio-socks-0.5.3" }
 # release .so from hundreds of MiB down to tens of MiB. Do not add
 # `panic = "abort"` here: UniFFI's generated bindings need `panic = "unwind"`
 # (the default), so panic is left unset.
+# lto, codegen-units and opt-level: RELEASE-PROFILE-001 (smaller program, less
+# daemon memory).
 [profile.release]
 strip = "symbols"
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
 
 [[bin]]
 name = "tetron"
