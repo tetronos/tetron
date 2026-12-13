@@ -521,6 +521,30 @@ def check_deb_release() -> dict:
     return {"valid": not problems, "problems": problems}
 
 
+def check_release_latest() -> dict:
+    """CON-PKG03: RELEASE-LATEST-001. Token/regex based, like CON-PKG01."""
+    wf = Path(".github/workflows/release.yml").read_text()
+    body = wf.split("\njobs:\n", 1)[-1]
+    parts = re.split(r"(?m)^  ([A-Za-z0-9_-]+):\n", body)
+    jobs = dict(zip(parts[1::2], parts[2::2]))
+    problems = []
+    uploaders = set()
+    for name, text in jobs.items():
+        steps = text.count("softprops/action-gh-release@")
+        if steps:
+            uploaders.add(name)
+        if len(re.findall(r"(?m)^\s+make_latest: false$", text)) != steps:
+            problems.append(f"{name}: each release step needs make_latest: false")
+    mark = jobs.get("mark-latest", "")
+    needs = re.search(r"needs: \[([^\]]*)\]", mark)
+    missing = uploaders - {n.strip() for n in needs.group(1).split(",")} if needs else uploaders
+    if missing:
+        problems.append(f"mark-latest does not need {sorted(missing)}")
+    if "gh release edit" not in mark or "--latest" not in mark:
+        problems.append("mark-latest does not mark the release latest")
+    return {"valid": not problems, "problems": problems}
+
+
 def check_suite_shell_tests() -> dict:
     """CON-PKG02: run the hermetic suite installer tests. Explicit list, not a
     glob: install-suite-sandbox.test.sh needs Docker and is run by hand."""
@@ -600,6 +624,7 @@ if __name__ == "__main__":
         "proto_wire_rules": check_proto_wire_rules(),
         "cargo_audit": check_cargo_audit(),
         "deb_release": check_deb_release(),
+        "release_latest": check_release_latest(),
         "suite_shell_tests": check_suite_shell_tests(),
         "release_bump": check_release_bump(),
     }
@@ -629,6 +654,7 @@ if __name__ == "__main__":
         and ctx["cargo_audit"]["installed"]
         and ctx["cargo_audit"]["count"] == 0
         and ctx["deb_release"]["valid"]
+        and ctx["release_latest"]["valid"]
         and ctx["suite_shell_tests"]["failures"] == 0
         and ctx["suite_shell_tests"]["ran"] > 0
         and ctx["release_bump"]["sites_agree"]

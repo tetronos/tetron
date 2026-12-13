@@ -572,3 +572,24 @@ class InstallOnNixOS(Requirement):
     says the same. Other commands are unchanged.
     """
     req_id = "PACKAGING-019"
+
+
+class ReleaseLatestAfterAssets(Requirement):
+    """REQUIREMENT-ID: RELEASE-LATEST-001
+
+    `releases/latest` must never name a release that lacks its assets. The
+    release is created first and its assets are uploaded by later jobs, some
+    minutes apart, and `install-tetron.ps1`, the suite installer and the
+    README download from `latest`. A failed build used to leave `latest`
+    broken for good.
+
+    In `.github/workflows/release.yml` every `softprops/action-gh-release`
+    step sets `make_latest: false`. A job `mark-latest` needs `create-release`
+    and every job that uploads assets, and runs `gh release edit --latest`
+    only when the Linux and macOS builds succeeded, the Windows build
+    succeeded or was skipped, and the tag is not a pre-release. A release
+    whose build failed stays off `latest`; re-running the failed jobs, or
+    `gh release edit vX.Y.Z --latest`, recovers it.
+    """
+    req_id = "RELEASE-LATEST-001"
+

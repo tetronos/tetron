@@ -76,6 +76,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ steps.extract_version.outputs.tag }}
+          make_latest: false
           name: ${{ steps.extract_version.outputs.tag }}
           body: ${{ steps.notes.outputs.content }}
           draft: false
@@ -196,6 +197,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ needs.create-release.outputs.tag }}
+          make_latest: false
           files: |
             ${{ matrix.name }}
             ${{ matrix.name }}.sha256
@@ -227,6 +229,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ needs.create-release.outputs.tag }}
+          make_latest: false
           files: |
             ${{ steps.deb.outputs.deb }}
             ${{ steps.deb.outputs.sha256 }}
@@ -303,6 +306,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ needs.create-release.outputs.tag }}
+          make_latest: false
           files: |
             ${{ matrix.name }}
             ${{ matrix.name }}.sha256
@@ -344,9 +348,31 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ needs.create-release.outputs.tag }}
+          make_latest: false
           files: |
             tetron-x86_64-windows.exe
             tetron-x86_64-windows.exe.sha256
             tetron-x86_64-windows.zip
             tetron-x86_64-windows.zip.sha256
             WINTUN-LICENSE.txt
+
+  # RELEASE-LATEST-001: every step above uploads with make_latest false, so
+  # releases/latest keeps naming the previous release until all assets exist.
+  # A failed build leaves this release off latest: re-run the failed jobs.
+  mark-latest:
+    needs: [create-release, build, build-macos, build-windows]
+    if: >-
+      !cancelled() &&
+      needs.build.result == 'success' &&
+      needs.build-macos.result == 'success' &&
+      (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped') &&
+      !contains(needs.create-release.outputs.tag, '-')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Mark the release latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+        run: gh release edit "$TAG" --latest --repo "$GITHUB_REPOSITORY"
