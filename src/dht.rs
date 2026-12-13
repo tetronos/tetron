@@ -58,6 +58,28 @@ pub fn create_pkarr_client(ep: &Endpoint) -> Result<PkarrRelayClient> {
 // Network record encoding / decoding
 // ---------------------------------------------------------------------------
 
+/// Most seed peers one record lists (DHT-SEEDCAP-001): the DNS packet is
+/// limited to 1000 bytes and each seed takes about 79.
+pub const MAX_SEED_PEERS: usize = 9;
+
+/// The seeds to publish: `publisher` first, then the connected peers, sorted,
+/// without duplicates, up to [`MAX_SEED_PEERS`].
+pub fn seed_peer_list(
+    publisher: EndpointId,
+    connected: impl IntoIterator<Item = EndpointId>,
+) -> Vec<EndpointId> {
+    let mut others: Vec<EndpointId> = connected
+        .into_iter()
+        .filter(|id| *id != publisher)
+        .collect();
+    others.sort_by_key(|id| id.to_string());
+    others.dedup();
+    std::iter::once(publisher)
+        .chain(others)
+        .take(MAX_SEED_PEERS)
+        .collect()
+}
+
 /// Encodes a network record into a signed pkarr packet.
 ///
 /// The record contains the group blob hash, its generation (`g,<n>` —
@@ -82,7 +104,7 @@ pub fn encode_network_record(
         format!("g,{generation}"),
         format!("m,{}", crate::transport::MESH_PROTOCOL_VERSION),
     ];
-    for peer in seed_peers {
+    for peer in seed_peers.iter().take(MAX_SEED_PEERS) {
         values.push(format!("p,{peer}"));
     }
     SignedPacket::from_txt_strings(key, RECORD_NAME, values, RECORD_TTL)
@@ -219,6 +241,30 @@ pub async fn resolve_network(
 mod tests {
     use super::*;
     use iroh::SecretKey;
+
+    /// DHT-SEEDCAP-001: a large mesh still yields a record, publisher first.
+    #[test]
+    fn large_peer_set_still_publishes() {
+        let key = SecretKey::generate();
+        let me = SecretKey::generate().public();
+        let others: Vec<EndpointId> = (0..40).map(|_| SecretKey::generate().public()).collect();
+        let seeds = seed_peer_list(me, others.iter().copied().chain([me, others[0]]));
+        assert_eq!(seeds.len(), MAX_SEED_PEERS);
+        assert_eq!(seeds[0], me);
+        let mut unique = seeds.clone();
+        unique.sort_by_key(|id| id.to_string());
+        unique.dedup();
+        assert_eq!(unique.len(), MAX_SEED_PEERS);
+
+        let hash = blake3::hash(b"roster");
+        // also with an uncapped caller and the longest generation
+        for peers in [&seeds, &others] {
+            let packet = encode_network_record(&key, &hash, u64::MAX, peers).unwrap();
+            let (_, generation, decoded) = decode_network_record(&packet).unwrap();
+            assert_eq!(generation, u64::MAX);
+            assert_eq!(decoded, peers[..MAX_SEED_PEERS]);
+        }
+    }
 
     #[test]
     fn effective_url_defaults_when_unset() {
