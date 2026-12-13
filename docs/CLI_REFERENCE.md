@@ -4,7 +4,7 @@
 
 ## Run
 
-The daemon (`tetron daemon`) owns the TUN device and iroh endpoint and runs as a system service. CLI commands talk to it over Unix-socket IPC (a named pipe on Windows).
+The daemon (`tetron daemon`) owns the TUN device and iroh endpoint and runs as a system service. CLI commands talk to it over Unix-socket IPC (a named pipe on Windows). A command whose output reader goes away (`tetron status | head`) ends quietly with exit code 0 (CLI-PIPE-001).
 
 ```bash
 sudo tetron install           # install+start the service, then activate the VPN
