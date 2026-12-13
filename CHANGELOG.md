@@ -8,7 +8,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- Release binaries are built for size (fat link-time optimization, one codegen unit, optimization level `s`). The program is much smaller and the daemon uses less memory. No feature, protocol or config change.
+- Release binaries are built for size (fat link-time optimization, one codegen unit, optimization level `s`). The program is about 46% smaller and the idle daemon uses 8 to 11 MB less memory, at the price of slightly more idle CPU time. No feature, protocol or config change.
 
 ## [0.15.15] - 2026-12-12
 
