@@ -568,6 +568,32 @@ struct TunTasks {
     mesh: JoinHandle<()>,
 }
 
+/// TUN-LOSS-001: a failure that should end the daemon with an error so the
+/// service manager restarts it. Armed only by `run_daemon`.
+#[derive(Default)]
+pub(crate) struct FatalExit {
+    armed: AtomicBool,
+    reason: std::sync::OnceLock<String>,
+}
+
+impl FatalExit {
+    pub(crate) fn arm(&self) {
+        self.armed.store(true, Ordering::Relaxed);
+    }
+
+    /// When armed, record `reason` (the first one wins) and cancel `token`.
+    pub(crate) fn trigger(&self, token: &CancellationToken, reason: String) {
+        if self.armed.load(Ordering::Relaxed) {
+            let _ = self.reason.set(reason);
+            token.cancel();
+        }
+    }
+
+    pub(crate) fn take(&self) -> Option<String> {
+        self.reason.get().cloned()
+    }
+}
+
 pub struct MeshManager {
     endpoint: Endpoint,
     /// This daemon's own Veilid `NodeId` (string form), if the shared
@@ -618,6 +644,8 @@ pub struct MeshManager {
     stats: Arc<ForwardMetrics>,
     networks: Arc<DashMap<String, NetworkHandle>>,
     shutdown_token: CancellationToken,
+    /// TUN-LOSS-001.
+    fatal: Arc<FatalExit>,
     blob_store: FsStore,
     protocol_router: Arc<ProtocolRouter>,
     /// Promotion-channel receiver drained by [`serve_ipc`]. Stored here so the
@@ -1027,9 +1055,20 @@ impl MeshManager {
             let peers = handle.peers.clone();
             let cancel = cancel.clone();
             let stats = self.stats.clone();
+            let fatal = self.fatal.clone();
+            let shutdown = self.shutdown_token.clone();
+            let network = network.to_string();
             tokio::spawn(async move {
-                if let Err(e) = forward::run_mesh(reader, peers, cancel, stats).await {
-                    tracing::warn!(error = %e, "mesh forwarding loop exited with error");
+                if let Err(e) = forward::run_mesh(reader, peers, cancel.clone(), stats).await
+                    && !cancel.is_cancelled()
+                {
+                    // TUN-LOSS-001: the device is gone and nothing restarts
+                    // this loop.
+                    tracing::error!(%network, error = %e, "TUN read failed; forwarding stopped");
+                    fatal.trigger(
+                        &shutdown,
+                        format!("TUN device of network {network} failed: {e}"),
+                    );
                 }
             })
         };
@@ -2772,6 +2811,96 @@ mod headless_tests {
         false
     }
 
+    /// A bare network entry, so `attach_tun` has a handle to attach to without
+    /// creating a real TUN device or publishing anything.
+    fn insert_test_network(daemon: &Arc<DaemonState>, name: &str) {
+        let net_secret = SecretKey::from_bytes(&[9u8; 32]);
+        let (placeholder_tx, _placeholder_rx) = mpsc::channel::<Bytes>(1);
+        let (disconnect_tx, _disconnect_rx) = mpsc::channel::<forward::DisconnectEvent>(1);
+        daemon.networks.insert(
+            name.to_string(),
+            NetworkHandle {
+                name: name.to_string(),
+                network_key: net_secret.public(),
+                role: NetworkRole::Coordinator,
+                my_ip: daemon.identity.local_ip(),
+                state: Arc::new(RwLock::new(NetworkState {
+                    generation: 0,
+                    members: MemberList::new(),
+                    approved: ApprovedList::new(),
+                    snapshot: None,
+                    network_secret_key: None,
+                    network_public_key: net_secret.public(),
+                    network_name: Some(name.to_string()),
+                    mode: GroupMode::Restricted,
+                    subnet: default_subnet(),
+                    reusable_keys: BTreeMap::new(),
+                    invites: BTreeMap::new(),
+                    nuke_proposals: BTreeMap::new(),
+                    nuke_consensus_threshold: crate::membership::default_nuke_consensus_threshold(),
+                })),
+                dht_notify: None,
+                poller_notify: Arc::new(Notify::new()),
+                cancel: CancellationToken::new(),
+                tasks: Vec::new(),
+                disconnect_tx,
+                peers: PeerTable::new(),
+                tun_name: std::sync::Mutex::new("placeholder".to_string()),
+                tun_tx: Arc::new(arc_swap::ArcSwap::from_pointee(placeholder_tx)),
+                tun_tasks: std::sync::Mutex::new(None),
+                active: Arc::new(AtomicBool::new(false)),
+            },
+        );
+    }
+
+    /// A TUN whose device is gone: every read fails.
+    struct LostTunReader;
+
+    impl crate::tun::TunRead for LostTunReader {
+        async fn read_into(&mut self, _buf: &mut bytes::BytesMut) -> anyhow::Result<usize> {
+            Err(anyhow::anyhow!("device is gone"))
+        }
+    }
+
+    /// TUN-LOSS-001: an armed daemon shuts down with the reason; an embedder
+    /// (never armed) keeps running.
+    #[allow(clippy::await_holding_lock)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn lost_tun_device_ends_an_armed_daemon_only() {
+        let _env_lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = tempfile::tempdir().unwrap();
+        let _env_guard = EnvVarGuard::set("TETRON_CONFIG_DIR", tmp.path());
+
+        // One daemon for both cases: a second one would block on the first
+        // one's blob store.
+        let daemon = tokio::time::timeout(Duration::from_secs(30), build_headless())
+            .await
+            .expect("build_headless should not hang")
+            .expect("build_headless should succeed");
+        insert_test_network(&daemon, "lost-net");
+
+        for armed in [false, true] {
+            if armed {
+                daemon.fatal.arm();
+            }
+            daemon
+                .attach_tun("lost-net", LostTunReader, FakeTunWriter::default())
+                .await;
+            let cancelled = tokio::time::timeout(
+                Duration::from_millis(500),
+                daemon.shutdown_token.cancelled(),
+            )
+            .await
+            .is_ok();
+            assert_eq!(cancelled, armed);
+            let reason = daemon.fatal.take();
+            assert_eq!(reason.is_some(), armed);
+            if let Some(reason) = reason {
+                assert!(reason.contains("lost-net") && reason.contains("device is gone"));
+            }
+        }
+    }
+
     /// Re-attaching the TUN after a `detach_tun` must resume forwarding to the
     /// new writer (the VPN off/on toggle path), and a second `attach_tun`
     /// WITHOUT an intervening detach must stop the previous writer instead of
@@ -2799,46 +2928,7 @@ mod headless_tests {
         // lack permission for). Same-module access lets the test build the
         // private `NetworkHandle` fields directly.
         const NET: &str = "test-net";
-        {
-            let net_secret = SecretKey::from_bytes(&[9u8; 32]);
-            let (placeholder_tx, _placeholder_rx) = mpsc::channel::<Bytes>(1);
-            let (disconnect_tx, _disconnect_rx) = mpsc::channel::<forward::DisconnectEvent>(1);
-            daemon.networks.insert(
-                NET.to_string(),
-                NetworkHandle {
-                    name: NET.to_string(),
-                    network_key: net_secret.public(),
-                    role: NetworkRole::Coordinator,
-                    my_ip: daemon.identity.local_ip(),
-                    state: Arc::new(RwLock::new(NetworkState {
-                        generation: 0,
-                        members: MemberList::new(),
-                        approved: ApprovedList::new(),
-                        snapshot: None,
-                        network_secret_key: None,
-                        network_public_key: net_secret.public(),
-                        network_name: Some(NET.to_string()),
-                        mode: GroupMode::Restricted,
-                        subnet: default_subnet(),
-                        reusable_keys: BTreeMap::new(),
-                        invites: BTreeMap::new(),
-                        nuke_proposals: BTreeMap::new(),
-                        nuke_consensus_threshold:
-                            crate::membership::default_nuke_consensus_threshold(),
-                    })),
-                    dht_notify: None,
-                    poller_notify: Arc::new(Notify::new()),
-                    cancel: CancellationToken::new(),
-                    tasks: Vec::new(),
-                    disconnect_tx,
-                    peers: PeerTable::new(),
-                    tun_name: std::sync::Mutex::new("placeholder".to_string()),
-                    tun_tx: Arc::new(arc_swap::ArcSwap::from_pointee(placeholder_tx)),
-                    tun_tasks: std::sync::Mutex::new(None),
-                    active: Arc::new(AtomicBool::new(false)),
-                },
-            );
-        }
+        insert_test_network(&daemon, NET);
 
         use std::sync::atomic::Ordering;
 

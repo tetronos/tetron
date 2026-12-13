@@ -4080,3 +4080,31 @@ class QuietIrohSendSpan(Requirement):
     """
 
     req_id = "LOG-007"
+
+
+class TunLossExitsDaemon(Requirement):
+    """REQUIREMENT-ID: TUN-LOSS-001
+
+    A network's TUN read loop (`forward::run_mesh`) returns an error only when
+    the device itself fails, for example when the interface is deleted. tetron
+    reads the TUN without offload, so there is no per-packet decode error to
+    skip and retrying would spin. Nothing restarts the loop, so a daemon that
+    only logged it would stay up, look healthy and send nothing on that
+    network.
+
+    On Linux a deleted device never makes it readable: the kernel reports only
+    an error event (`EPOLLERR`), and a reader waiting for readability sleeps
+    for ever. `TunReader` therefore also waits for the error event, on a
+    duplicate of the device descriptor, and turns it into a read error. The
+    read is polled first, so the wait costs nothing while packets flow.
+
+    The daemon therefore exits non-zero, and the service manager restarts it
+    with fresh devices. `attach_tun` reports the failure to a `FatalExit` held
+    by the daemon, which keeps the first reason and cancels the shutdown
+    token. `run_daemon` arms it, shuts down as usual and then returns that
+    reason as its error. A failure after the loop's own token is cancelled
+    (detach, leave, shutdown) is ignored. A headless embedder never arms it,
+    owns its own lifecycle and only gets the log line.
+    """
+
+    req_id = "TUN-LOSS-001"
