@@ -29,7 +29,7 @@ fn every_previous_release_fixture_decodes() {
 }
 
 #[test]
-fn v0_15_5_status_response_is_same_epoch() {
+fn v0_15_5_status_response_is_an_older_epoch() {
     let bytes = std::fs::read(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/v0.15.5/status_response.msgpack"),
@@ -49,6 +49,9 @@ fn v0_15_5_status_response_is_same_epoch() {
     assert_eq!(networks[0].peers.len(), 1);
     assert_eq!(
         ipc::epoch_check(&protocol_epoch, &daemon_version),
-        ipc::EpochCheck::Match
+        ipc::EpochCheck::Mismatch {
+            daemon: "0.15".to_string(),
+            client: tetron_proto::PROTOCOL_EPOCH.to_string(),
+        }
     );
 }
