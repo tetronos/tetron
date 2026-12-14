@@ -6,9 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-13
+
 ### Security
 
-- The member list (ids, hostnames, addresses, admins) is now sent only to members and to machines that present an invite. Before, anyone who had the room id could read it. A machine running an older version can no longer join through an upgraded coordinator; upgrade it first. Existing members are not affected.
+- The member list (ids, hostnames, addresses, admins) is now sent only to members and to machines that present an invite. Before, anyone who had the room id could read it. A machine running an older version, including the Android app until it is updated, can no longer join through an upgraded coordinator; upgrade it first. Existing members are not affected.
 
 ### Fixed
 
