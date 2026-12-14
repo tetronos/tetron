@@ -738,7 +738,18 @@ impl MeshManager {
             .resolve_and_fetch_blob(net_pubkey, invite.as_deref())
             .await
         {
-            Ok(data) => data,
+            Ok(data) => {
+                if !initial
+                    && let Some(name) = alias
+                    && self
+                        .leave_if_removed(name, &data.members, &data.approved)
+                        .await
+                {
+                    // Nothing to register; the restore caller ignores this.
+                    return Ok(TryJoin::Pending);
+                }
+                data
+            }
             // Boot-time restore only (CONVERGE-006): degrade to the persisted
             // config roster rather than dropping the network for this
             // daemon's entire runtime on a transient DHT/network hiccup at
@@ -885,6 +896,22 @@ impl MeshManager {
         };
 
         self.finalize_join(ctx, mesh).await
+    }
+
+    /// RESTORE-REMOVED-001: leave `name` if the roster of the signed record no
+    /// longer lists this node. Returns whether it did.
+    pub(crate) async fn leave_if_removed(
+        self: &Arc<Self>,
+        name: &str,
+        members: &[crate::membership::Member],
+        approved: &[ApprovedEntry],
+    ) -> bool {
+        if !member_removed(members, approved, self.identity.local_identity()) {
+            return false;
+        }
+        self.handle_removed_from_network(name).await;
+        self.invalidate_status_snapshot();
+        true
     }
 
     /// Resolve a network's signed pkarr record, gate on mesh-protocol version,
