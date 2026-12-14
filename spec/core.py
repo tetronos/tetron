@@ -4128,3 +4128,26 @@ class DhtSeedPeerCap(Requirement):
     """
 
     req_id = "DHT-SEEDCAP-001"
+
+
+class EmbedderHandlesRemoval(Requirement):
+    """REQUIREMENT-ID: EMBED-REMOVED-001
+
+    A daemon built with `build_headless()` leaves a network locally when the
+    mesh reports that this node was removed from it, as the desktop daemon
+    does. Reconverge and the group poller send that notice on a channel that
+    only the IPC server loop read, so an embedder (`tetron-mobile`) kept a
+    network it had been kicked from: its config stayed and `status()` went on
+    listing it.
+
+    `build_headless()` takes the receiver and spawns a task that, for each
+    name received, runs `handle_removed_from_network` and then drops the
+    status snapshot. The task ends when the daemon is shut down.
+
+    Out of scope: the promotion notice, which embedders still do not read.
+
+    Tests: a headless daemon that receives a removal notice for a saved
+    network deletes that network's config.
+    """
+
+    req_id = "EMBED-REMOVED-001"

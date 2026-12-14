@@ -124,6 +124,7 @@ pub async fn build_headless() -> Result<Arc<MeshManager>> {
     daemon.connect_all_networks().await;
     daemon.spawn_veilid_identity_watcher();
     daemon.spawn_veilid_member_identity_watcher();
+    daemon.spawn_removal_handler();
     Ok(daemon)
 }
 
