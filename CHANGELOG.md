@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-14
+
 ### Fixed
 
 - An app that embeds tetron (the Android app) now leaves a network it was removed from. It used to keep the network and go on listing it.
