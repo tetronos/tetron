@@ -556,6 +556,7 @@ impl MeshManager {
             blob_store: self.blob_store.clone(),
             pruned_peers: self.pruned_peers.clone(),
             global_gate: self.global_gate.clone(),
+            blob_gate: self.blob_gate.clone(),
             status_cache: self.status_snapshot.clone(),
             dial_in_flight: self.dial_in_flight.clone(),
             reconnect_health: self.reconnect_health.clone(),
@@ -733,7 +734,10 @@ impl MeshManager {
             anyhow::bail!("already in network '{a}'");
         }
 
-        let data = match self.resolve_and_fetch_blob(net_pubkey).await {
+        let data = match self
+            .resolve_and_fetch_blob(net_pubkey, invite.as_deref())
+            .await
+        {
             Ok(data) => data,
             // Boot-time restore only (CONVERGE-006): degrade to the persisted
             // config roster rather than dropping the network for this
@@ -849,6 +853,7 @@ impl MeshManager {
             blob_store: self.blob_store.clone(),
             pruned_peers: self.pruned_peers.clone(),
             global_gate: self.global_gate.clone(),
+            blob_gate: self.blob_gate.clone(),
             status_cache: self.status_snapshot.clone(),
             dial_in_flight: self.dial_in_flight.clone(),
             reconnect_health: self.reconnect_health.clone(),
@@ -890,6 +895,7 @@ impl MeshManager {
     async fn resolve_and_fetch_blob(
         &self,
         net_pubkey: EndpointId,
+        invite: Option<&[u8]>,
     ) -> Result<crate::membership::GroupBlob> {
         let pkarr_client = dht::create_pkarr_client(&self.endpoint)?;
         // DHT-ERRCAUSE-001: `resolve_network_packet` already wraps with the
@@ -915,15 +921,75 @@ impl MeshManager {
         }
         let blob_hash = iroh_blobs::Hash::from_bytes(*expected_hash.as_bytes());
 
+        let alpn = transport::network_alpn(&net_pubkey);
+        let mut refusal = None;
         for peer_id in &peer_ids {
-            match self.try_fetch_group_blob(*peer_id, blob_hash).await {
+            let mut fetched = self.try_fetch_group_blob(*peer_id, blob_hash).await;
+            // ROSTER-ACCESS-002: refused because we are not on the roster yet.
+            // Present the invite to this peer and fetch again.
+            if fetched.as_ref().is_err_and(|e| e.is::<RosterRefused>()) {
+                match invite {
+                    Some(secret) => {
+                        match self.request_roster_access(*peer_id, &alpn, secret).await {
+                            Ok(()) => {
+                                fetched = self.try_fetch_group_blob(*peer_id, blob_hash).await
+                            }
+                            Err(e) => refusal = Some(e),
+                        }
+                    }
+                    None => {
+                        refusal = Some(anyhow::anyhow!(
+                            "this network shows its member list to members only; \
+                             an invite key is required to join"
+                        ))
+                    }
+                }
+            }
+            match fetched {
                 Ok(data) => return Ok(data),
                 Err(e) => {
                     tracing::warn!(peer = %peer_id.fmt_short(), error = %e, "failed to fetch blob");
                 }
             }
         }
-        anyhow::bail!("could not fetch group blob from any peer")
+        match refusal {
+            Some(e) => Err(e),
+            None => anyhow::bail!("could not fetch group blob from any peer"),
+        }
+    }
+
+    /// ROSTER-ACCESS-002: show `peer` our invite so that it serves us the roster.
+    async fn request_roster_access(
+        &self,
+        peer: EndpointId,
+        alpn: &[u8],
+        secret: &[u8],
+    ) -> Result<()> {
+        let conn = transport::connect_to_peer_with_alpn(
+            &self.endpoint,
+            peer,
+            None,
+            self.tor_addr_lookup().as_ref(),
+            alpn,
+        )
+        .await?;
+        let (mut send, mut recv) = conn.open_bi().await.context("open control stream")?;
+        control::send_msg(
+            &mut send,
+            &ControlMsg::RosterRequest {
+                invite_secret: secret.to_vec(),
+            },
+        )
+        .await?;
+        let reply = tokio::time::timeout(Duration::from_secs(30), control::recv_msg(&mut recv))
+            .await
+            .context("timeout awaiting roster access reply")??;
+        conn.close(0u32.into(), b"done");
+        match reply {
+            ControlMsg::RosterGranted => Ok(()),
+            ControlMsg::JoinDenied { reason } => anyhow::bail!("join denied: {reason}"),
+            other => anyhow::bail!("expected RosterGranted, got {other:?}"),
+        }
     }
 
     /// Build a `GroupBlob`-shaped fallback from `name`'s persisted config
@@ -1610,7 +1676,13 @@ impl MeshManager {
             .remote()
             .fetch(conn, HashAndFormat::raw(blob_hash))
             .await
-            .map_err(|e| anyhow::anyhow!("blob fetch failed: {e}"))?;
+            .map_err(|e| {
+                if super::refused(&e) {
+                    anyhow::Error::new(RosterRefused)
+                } else {
+                    anyhow::anyhow!("blob fetch failed: {e}")
+                }
+            })?;
         let bytes = self
             .blob_store
             .blobs()

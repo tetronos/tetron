@@ -34,6 +34,13 @@ pub enum ControlMsg {
     /// Coordinator response telling the joiner it has been queued for live
     /// approval (closed network, no invite). The joiner retries until accepted.
     JoinPending,
+    /// ROSTER-ACCESS-002: a joiner that was refused the roster presents its
+    /// invite to a coordinator. Checked, not consumed.
+    RosterRequest {
+        invite_secret: Vec<u8>,
+    },
+    /// The invite is good: the roster may now be fetched.
+    RosterGranted,
     JoinApproved {
         your_ip: Ipv4Addr,
         members: Vec<Member>,
@@ -183,6 +190,18 @@ mod tests {
         let mut key_bytes = [0u8; 32];
         key_bytes[0] = seed;
         iroh::SecretKey::from(key_bytes).public()
+    }
+
+    #[test]
+    fn test_roundtrip_roster_access() {
+        for msg in [
+            ControlMsg::RosterRequest {
+                invite_secret: vec![3; 16],
+            },
+            ControlMsg::RosterGranted,
+        ] {
+            assert_eq!(decode_msg(&encode_msg(&msg)).unwrap(), msg);
+        }
     }
 
     #[test]

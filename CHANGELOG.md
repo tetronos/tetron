@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- The member list (ids, hostnames, addresses, admins) is now sent only to members and to machines that present an invite. Before, anyone who had the room id could read it. A machine running an older version can no longer join through an upgraded coordinator; upgrade it first. Existing members are not affected.
+
 ### Fixed
 
 - A command whose output reader goes away, such as `tetron status | head`, now ends quietly instead of panicking with `Broken pipe`.

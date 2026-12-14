@@ -306,6 +306,7 @@ impl MeshManager {
             blob_store: self.blob_store.clone(),
             pruned_peers: self.pruned_peers.clone(),
             global_gate: self.global_gate.clone(),
+            blob_gate: self.blob_gate.clone(),
             status_cache: self.status_snapshot.clone(),
             dial_in_flight: self.dial_in_flight.clone(),
             reconnect_health: self.reconnect_health.clone(),

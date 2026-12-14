@@ -11,6 +11,7 @@
 
 mod accept;
 mod admin;
+mod blob_access;
 mod bootstrap;
 mod coordinator;
 mod create_join;
@@ -28,6 +29,7 @@ mod select;
 // names so the rest of the daemon reaches them (via the daemon-level
 // `pub(crate) use mesh::*`).
 pub(crate) use accept::*;
+pub(crate) use blob_access::*;
 pub(crate) use coordinator::*;
 pub(crate) use join::*;
 pub(crate) use publish::*;
