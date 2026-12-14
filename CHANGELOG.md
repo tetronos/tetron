@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-14
+
 ### Fixed
 
 - A node removed from a network while it was not running now leaves it when it starts again. It used to keep the network and go on listing it, if a node older than 0.16.0 gave it the member list.
