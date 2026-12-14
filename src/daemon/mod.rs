@@ -827,6 +827,27 @@ impl MeshManager {
         self.endpoint.network_change().await;
     }
 
+    /// EMBED-REMOVED-001: without the IPC loop, nothing else reads the notice
+    /// that this node was removed from a network.
+    pub(crate) fn spawn_removal_handler(self: &Arc<Self>) {
+        let Some(mut left_rx) = self.left_rx.lock().unwrap().take() else {
+            return;
+        };
+        let daemon = Arc::clone(self);
+        let token = self.shutdown_token.clone();
+        tokio::spawn(async move {
+            loop {
+                let net = tokio::select! {
+                    _ = token.cancelled() => break,
+                    Some(net) = left_rx.recv() => net,
+                    else => break,
+                };
+                daemon.handle_removed_from_network(&net).await;
+                daemon.invalidate_status_snapshot();
+            }
+        });
+    }
+
     /// Bundle an existing network's own data-plane handles into a [`MeshCtx`]
     /// (MULTISEG-002). Used only where the [`NetworkHandle`] already exists in
     /// `self.networks` — [`promote_to_coordinator`], the only post-creation
@@ -2723,6 +2744,33 @@ mod headless_tests {
 
         // The embedding `status()` API answers without a socket ever being bound.
         assert!(matches!(daemon.status(), IpcMessage::StatusResponse { .. }));
+    }
+
+    // EMBED-REMOVED-001: nothing but the daemon itself reads the removal notice
+    // in an embedded build.
+    #[allow(clippy::await_holding_lock)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn headless_daemon_leaves_a_network_it_was_removed_from() {
+        let _env_lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = tempfile::tempdir().unwrap();
+        let _env_guard = EnvVarGuard::set("TETRON_CONFIG_DIR", tmp.path());
+        // No network key, so the start-up restore skips it.
+        crate::config::save_network(&toml::from_str(r#"name = "gone""#).unwrap()).unwrap();
+
+        let daemon = tokio::time::timeout(std::time::Duration::from_secs(30), build_headless())
+            .await
+            .expect("build_headless should not hang")
+            .expect("build_headless should succeed");
+        daemon.left_tx.send("gone".to_string()).await.unwrap();
+
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while crate::config::load_network("gone").unwrap().is_some() {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the removed network's config should be deleted");
+        daemon.shutdown_and_close().await;
     }
 
     // SUBNET-COLLISION-003: a create refused for overlapping the physical LAN
