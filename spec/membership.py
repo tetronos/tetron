@@ -2336,3 +2336,34 @@ class RosterRefusalMeansRemoved(Requirement):
     """
 
     req_id = "ROSTER-ACCESS-003"
+
+
+# --------------------------------------------------------------------------
+# RESTORE-REMOVED-001: a member restore registered a network from a roster
+# that no longer listed it
+# --------------------------------------------------------------------------
+
+class RestoreLeavesWhenRemoved(Requirement):
+    """REQUIREMENT-ID: RESTORE-REMOVED-001
+
+    Depends on CONVERGE-003 and CONVERGE-006. A member restore
+    (`join_network_inner(initial = false)`) fetches the roster of the signed
+    record. When that roster lists this node neither as a member nor as
+    approved, the node was removed while it was not running: it leaves the
+    network locally, as for CONVERGE-003, and registers nothing.
+
+    Without this the network is registered from that roster. The group poller
+    then finds the signed hash unchanged and never fetches again, so the node
+    keeps a network it was removed from until the roster next changes. A
+    coordinator refuses a removed node the roster (ROSTER-ACCESS-003), so this
+    happens when another peer serves it, such as one older than
+    ROSTER-ACCESS-001.
+
+    The persisted-config fallback roster (CONVERGE-006) is not checked: it is
+    not the signed record.
+
+    Tests: a restore roster without this node deletes the network's config; one
+    with it keeps the config.
+    """
+
+    req_id = "RESTORE-REMOVED-001"

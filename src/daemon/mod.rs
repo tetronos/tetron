@@ -2773,6 +2773,42 @@ mod headless_tests {
         daemon.shutdown_and_close().await;
     }
 
+    // RESTORE-REMOVED-001: a restore roster without this node means leave.
+    #[allow(clippy::await_holding_lock)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn restore_leaves_only_when_the_roster_excludes_this_node() {
+        let _env_lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = tempfile::tempdir().unwrap();
+        let _env_guard = EnvVarGuard::set("TETRON_CONFIG_DIR", tmp.path());
+
+        let daemon = tokio::time::timeout(std::time::Duration::from_secs(30), build_headless())
+            .await
+            .expect("build_headless should not hang")
+            .expect("build_headless should succeed");
+        // Saved after start-up so the restore does not pick it up.
+        crate::config::save_network(&toml::from_str(r#"name = "net""#).unwrap()).unwrap();
+
+        let me = crate::membership::Member {
+            identity: daemon.identity.local_identity(),
+            ip: std::net::Ipv4Addr::new(10, 88, 0, 2),
+            is_coordinator: false,
+            hostname: None,
+            collision_index: 0,
+            last_seen: None,
+            veilid_node_id: None,
+        };
+        assert!(
+            !daemon
+                .leave_if_removed("net", std::slice::from_ref(&me), &[])
+                .await
+        );
+        assert!(crate::config::load_network("net").unwrap().is_some());
+
+        assert!(daemon.leave_if_removed("net", &[], &[]).await);
+        assert!(crate::config::load_network("net").unwrap().is_none());
+        daemon.shutdown_and_close().await;
+    }
+
     // SUBNET-COLLISION-003: a create refused for overlapping the physical LAN
     // must not leave that range as the node's default subnet, or the next
     // daemon start fails SUBNET-012.

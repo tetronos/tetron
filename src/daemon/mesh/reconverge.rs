@@ -370,7 +370,8 @@ pub(crate) fn reconcile_local_hostname(
 /// Whether `my_id` is still present in a freshly-fetched roster, as either a
 /// full member or a pending-approval entry. Shared by `spawn_group_poller` and
 /// `reconverge_and_apply` (CONVERGE-003) so both self-removal checks agree.
-fn member_removed(
+/// Also used on restore (RESTORE-REMOVED-001).
+pub(crate) fn member_removed(
     members: &[crate::membership::Member],
     approved: &[ApprovedEntry],
     my_id: EndpointId,
