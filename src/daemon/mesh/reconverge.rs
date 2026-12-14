@@ -51,6 +51,26 @@ const BLOB_FETCH_PEER_TIMEOUT: Duration = Duration::from_secs(15);
 /// running this long.
 const BLOB_FETCH_BUDGET: Duration = Duration::from_secs(45);
 
+/// What a roster fetch came to.
+pub(crate) enum RosterFetch {
+    Got(crate::membership::GroupBlob),
+    /// A coordinator holds the roster and we are not on it
+    /// (ROSTER-ACCESS-003).
+    Removed,
+    Unavailable,
+}
+
+/// The members a roster marks as coordinator.
+pub(crate) fn coordinator_ids(state: &SharedNetworkState) -> Vec<EndpointId> {
+    let s = state.read().unwrap();
+    s.members
+        .all()
+        .iter()
+        .filter(|m| m.is_coordinator)
+        .map(|m| m.identity)
+        .collect()
+}
+
 /// Fetch the group blob for `signed` from any connected peer or seed, and verify
 /// its bytes against `signed`. Returns the verified blob, or `None` if no source
 /// could serve a blob matching the signed hash. The blob is content-addressed by
@@ -62,7 +82,8 @@ pub(crate) async fn fetch_verified_blob(
     signed: blake3::Hash,
     network_name: &str,
     seeds: &[EndpointId],
-) -> Option<crate::membership::GroupBlob> {
+    coordinators: &[EndpointId],
+) -> RosterFetch {
     let blob_hash = iroh_blobs::Hash::from_bytes(*signed.as_bytes());
     let mut peer_ids: Vec<EndpointId> = peers
         .peers_for_network(network_name)
@@ -75,7 +96,7 @@ pub(crate) async fn fetch_verified_blob(
     // BLOB-FETCH-BOUND-001: each peer is bounded (connect + fetch + verify) and
     // a stalled or dead peer is skipped, so one unreachable seed that sorts
     // ahead of a live one can not stall the whole roster fetch.
-    first_some_bounded(
+    let fetched = first_some_bounded(
         &peer_ids,
         BLOB_FETCH_PEER_TIMEOUT,
         BLOB_FETCH_BUDGET,
@@ -100,17 +121,24 @@ pub(crate) async fn fetch_verified_blob(
                 )
                 .await
                 .ok()?;
-                blob_store
+                if let Err(e) = blob_store
                     .remote()
                     .fetch(conn, HashAndFormat::raw(blob_hash))
                     .await
-                    .ok()?;
+                {
+                    // ROSTER-ACCESS-003: only a coordinator's refusal counts.
+                    return (refused(&e) && coordinators.contains(&pid))
+                        .then_some(RosterFetch::Removed);
+                }
                 let bytes = blob_store.blobs().get_bytes(blob_hash).await.ok()?;
-                crate::membership::verify_group_blob(&bytes, &signed).ok()
+                crate::membership::verify_group_blob(&bytes, &signed)
+                    .ok()
+                    .map(RosterFetch::Got)
             }
         },
     )
-    .await
+    .await;
+    fetched.unwrap_or(RosterFetch::Unavailable)
 }
 
 /// ROSTER-PERSIST-001: write a verified roster into `net`'s saved copy. Only
@@ -197,16 +225,28 @@ pub(crate) async fn reconverge_and_apply(
     // `membership::try_decode_tombstone`).
     let data = match crate::membership::try_decode_tombstone(signed, remote_generation) {
         Some(tombstone) => tombstone,
-        None => {
-            let Some(data) =
-                fetch_verified_blob(endpoint, blob_store, peers, signed, network_name, &seeds)
-                    .await
-            else {
+        None => match fetch_verified_blob(
+            endpoint,
+            blob_store,
+            peers,
+            signed,
+            network_name,
+            &seeds,
+            &coordinator_ids(state),
+        )
+        .await
+        {
+            RosterFetch::Got(data) => data,
+            RosterFetch::Removed => {
+                tracing::warn!(network = %network_name, "we have been removed from the network");
+                let _ = left_tx.send(network_name.to_string()).await;
+                return;
+            }
+            RosterFetch::Unavailable => {
                 tracing::warn!(network = %network_name, "reconverge: could not fetch verified blob");
                 return;
-            };
-            data
-        }
+            }
+        },
     };
     // We are no longer in the authoritative roster (kicked, or a casualty of
     // the CONVERGE-001 publish race): leave locally instead of silently
@@ -431,20 +471,30 @@ pub(crate) fn spawn_group_poller(
                     // ("could not fetch updated group blob from any peer") even with a
                     // live mesh connection to the same peer, since it never fell back
                     // to the DHT record's seed peers.
-                    let Some(data) = fetch_verified_blob(
+                    match fetch_verified_blob(
                         &endpoint,
                         &blob_store,
                         &peers,
                         remote_hash,
                         &network_name,
                         &seed_peers,
+                        &coordinator_ids(&state),
                     )
                     .await
-                    else {
-                        tracing::warn!("could not fetch updated group blob from any peer or seed");
-                        continue;
-                    };
-                    data
+                    {
+                        RosterFetch::Got(data) => data,
+                        RosterFetch::Removed => {
+                            tracing::warn!(network = %network_name, "we have been removed from the network");
+                            let _ = left_tx.send(network_name.clone()).await;
+                            break;
+                        }
+                        RosterFetch::Unavailable => {
+                            tracing::warn!(
+                                "could not fetch updated group blob from any peer or seed"
+                            );
+                            continue;
+                        }
+                    }
                 }
             };
 

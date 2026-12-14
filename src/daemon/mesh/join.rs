@@ -751,6 +751,8 @@ async fn perform_join_handshake(
                 tracing::info!(network = %network_name, "reconnected via peer; reconverging from signed record");
                 match resolve_signed(ep, net_pubkey).await {
                     Some((signed, _generation, seeds)) => {
+                        // No coordinators named: a removal is left to the
+                        // reconverge worker, which starts right after this.
                         match fetch_verified_blob(
                             ep,
                             blob_store,
@@ -758,11 +760,12 @@ async fn perform_join_handshake(
                             signed,
                             network_name,
                             &seeds,
+                            &[],
                         )
                         .await
                         {
-                            Some(data) => (data.members, data.approved),
-                            None => (persisted_roster(network_name), vec![]),
+                            RosterFetch::Got(data) => (data.members, data.approved),
+                            _ => (persisted_roster(network_name), vec![]),
                         }
                     }
                     None => (persisted_roster(network_name), vec![]),

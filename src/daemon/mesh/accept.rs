@@ -100,6 +100,12 @@ impl CoordinatorAcceptState {
             Ok(Ok(m)) => m,
             _ => return,
         };
+        // ROSTER-ACCESS-002: a joiner asking to read the roster first.
+        if let ControlMsg::RosterRequest { invite_secret } = &msg {
+            self.grant_roster_access(conn, send, remote_id, invite_secret.clone())
+                .await;
+            return;
+        }
         let (invite_secret, hostname, veilid_node_id) = match msg {
             ControlMsg::JoinRequest {
                 invite_secret,
@@ -144,6 +150,29 @@ impl CoordinatorAcceptState {
             "a valid invite key is required to join".to_string(),
         )
         .await;
+    }
+
+    /// ROSTER-ACCESS-002: check the invite without consuming it and let this
+    /// caller fetch the roster for a short while.
+    async fn grant_roster_access(
+        &self,
+        conn: Connection,
+        mut send: iroh::endpoint::SendStream,
+        remote_id: EndpointId,
+        secret: Vec<u8>,
+    ) {
+        let accepted = {
+            let s = self.state.read().unwrap();
+            invite_accepted(&s.invites, &s.reusable_keys, &secret, now_secs())
+        };
+        if !accepted {
+            tracing::warn!(peer = %remote_id.fmt_short(), "invite rejected for roster access");
+            self.deny(&conn, send, "invite rejected".to_string()).await;
+            return;
+        }
+        self.ctx.blob_gate.grant(remote_id, secret);
+        let _ = control::send_msg(&mut send, &ControlMsg::RosterGranted).await;
+        let _ = tokio::time::timeout(Duration::from_secs(5), conn.closed()).await;
     }
 
     /// Admit (or reject) an unknown peer that presented an invite `secret`.

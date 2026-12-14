@@ -230,7 +230,10 @@ async fn build_daemon(
     let blob_store = FsStore::load(&blobs_dir)
         .await
         .context("failed to open blob store")?;
-    let blobs_proto = BlobsProtocol::new(&blob_store, None);
+    // ROSTER-ACCESS-001: a roster is served only to callers it names.
+    let blob_gate: Arc<super::BlobGate> = Arc::default();
+    let blob_events = super::access_events((*blob_store).clone(), blob_gate.clone());
+    let blobs_proto = BlobsProtocol::new(&blob_store, Some(blob_events));
 
     // --- Packet interface: deferred, per-network ---
     // No OS TUN device or forwarding loop is created here. MULTISEG-003 moved
@@ -258,6 +261,7 @@ async fn build_daemon(
         shutdown_token: token.clone(),
         fatal: Arc::default(),
         blob_store,
+        blob_gate,
         protocol_router: protocol_router.clone(),
         promote_rx: std::sync::Mutex::new(Some(promote_rx)),
         pruned_peers: Arc::new(DashSet::new()),

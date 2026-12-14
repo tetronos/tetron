@@ -185,6 +185,8 @@ pub(crate) struct MeshCtx {
     /// each connection's own `ControlGate`. Genuinely daemon-wide, like
     /// `stats`/`blob_store`/`pruned_peers` above.
     global_gate: Arc<crate::ratelimit::GlobalRateLimiter>,
+    /// ROSTER-ACCESS-002: invite grants for the blobs protocol.
+    blob_gate: Arc<mesh::BlobGate>,
     /// STATUS-CACHE-001: a clone of `MeshManager::status_snapshot`, so a
     /// background task holding only a `MeshCtx` can drop the cached status
     /// snapshot at its own roster / peer-table mutation site
@@ -676,6 +678,8 @@ pub struct MeshManager {
     /// Daemon-wide shared rate-limit gate (HARDEN-004), built once at
     /// bootstrap from config and cloned into every network's [`MeshCtx`].
     global_gate: Arc<crate::ratelimit::GlobalRateLimiter>,
+    /// ROSTER-ACCESS-002: invite grants for the blobs protocol.
+    blob_gate: Arc<mesh::BlobGate>,
     /// Default data-plane activation state for a network at the moment it is
     /// first created/joined/restored (`create_and_attach_network_tun`
     /// consults this to decide whether to bring a brand-new `NetworkHandle`
@@ -841,6 +845,7 @@ impl MeshManager {
             blob_store: self.blob_store.clone(),
             pruned_peers: self.pruned_peers.clone(),
             global_gate: self.global_gate.clone(),
+            blob_gate: self.blob_gate.clone(),
             status_cache: self.status_snapshot.clone(),
             dial_in_flight: self.dial_in_flight.clone(),
             reconnect_health: self.reconnect_health.clone(),
@@ -1731,6 +1736,7 @@ mod accept_handler_tests {
             blob_store,
             pruned_peers: Arc::new(DashSet::new()),
             global_gate: Arc::new(crate::ratelimit::GlobalRateLimiter::with_params(10, 3, 50)),
+            blob_gate: Arc::default(),
             status_cache: Arc::new(std::sync::RwLock::new(None)),
             dial_in_flight: Arc::new(DashSet::new()),
             reconnect_health: Arc::new(DashMap::new()),

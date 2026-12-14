@@ -22,6 +22,7 @@ One shared iroh `Endpoint` spans every network, but **each joined network gets i
   - `join.rs`: `join_mesh_shared`, `spawn_reconnect_loop`
   - `bootstrap.rs`: `run_daemon`, `build_daemon`, `serve_ipc`
   - `publish.rs`: DHT publishers (`update_snapshot_and_publish`)
+  - `blob_access.rs`: who may fetch a roster blob (`BlobGate`, ROSTER-ACCESS-001..003)
   - `reconverge.rs`: blob refetch/apply, the group poller (`tetron config set poller-interval`, default 60s; wakeable early via `tetron sync`, SYNC-001)
   - `coordinator.rs`: coordinator control reader, peer cleanup + reconnect (`spawn_coordinator_dial_retry`, CONVERGE-012), used by `kick`
   - `select.rs`: pure decision helpers (`coordinator_dial_order`, `choose_path_index`, …)

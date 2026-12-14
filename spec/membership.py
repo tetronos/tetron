@@ -2268,3 +2268,71 @@ class InviteRedemptionAtomic(Requirement):
     restored).
     """
     req_id = "INVITE-ATOMIC-001"
+
+
+# --------------------------------------------------------------------------
+# Who may fetch a member list (ROSTER-ACCESS-*)
+#
+# Order: 001 first (the rule), then 002 (joiners need a way past it) and 003
+# (removed members need to learn of their removal through it). The three land
+# together: 001 alone would stop every join.
+# --------------------------------------------------------------------------
+
+class RosterServedToMembersOnly(Requirement):
+    """REQUIREMENT-ID: ROSTER-ACCESS-001
+
+    The roster blob is served only to callers it concerns. The network record
+    is public and names the blob hash and seed peers, so serving any caller
+    let anyone with the room id read member ids, hostnames and addresses.
+
+    The blobs protocol intercepts connections and requests
+    (`daemon/mesh/blob_access.rs`). A get request for a whole blob is allowed
+    when the roster it names lists the caller's `EndpointId` in `members` or
+    `approved`, or when the caller holds a live invite grant (ROSTER-ACCESS-002)
+    whose secret that roster still accepts. A blob that is held but is not a
+    roster is refused. A hash the node does not hold is let through, so the
+    store answers "not found": a refusal always means "I have this roster and
+    you are not on it". Ranged requests for child blobs, get-many, observe and
+    push are refused.
+
+    The decision reads only the requested blob, so there is no hash history to
+    keep. A removed member can still fetch a roster that listed it, which it
+    already had, and no newer one.
+    """
+
+    req_id = "ROSTER-ACCESS-001"
+
+
+class RosterAccessByInvite(Requirement):
+    """REQUIREMENT-ID: ROSTER-ACCESS-002
+
+    Depends on ROSTER-ACCESS-001. A joiner is not on the roster yet. It first
+    fetches as before, which an older coordinator still serves. When refused
+    and it has an invite, it opens the network's mesh ALPN to that peer and
+    sends `RosterRequest { invite_secret }`. A coordinator checks the secret
+    against its invites and reusable keys without consuming it, records a grant
+    for that `EndpointId` for 60 seconds, and replies `RosterGranted`; the
+    joiner then fetches again and joins as before. A wrong secret gets
+    `JoinDenied`. Grants live in memory only.
+
+    A join without an invite that is refused fails saying an invite is needed.
+    A joiner older than this requirement can no longer join through a
+    coordinator that has it.
+    """
+
+    req_id = "ROSTER-ACCESS-002"
+
+
+class RosterRefusalMeansRemoved(Requirement):
+    """REQUIREMENT-ID: ROSTER-ACCESS-003
+
+    Depends on ROSTER-ACCESS-001. A removed member used to learn of its removal
+    by fetching the new roster and not finding itself (CONVERGE-003). It is now
+    refused that roster. When a peer that the member's current roster marks as
+    coordinator refuses the fetch of the signed hash, the member treats itself
+    as removed and leaves locally, as before. A refusal from any other peer is
+    ignored. The coordinator already signs the roster, so believing its refusal
+    gives it no new power.
+    """
+
+    req_id = "ROSTER-ACCESS-003"
