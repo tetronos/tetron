@@ -1,0 +1,23 @@
+# Runs the suite uninstaller on real macOS (PACKAGING-020). The installer and
+# uninstaller differ by platform, and the sandbox tests can only fake a Mac.
+name: uninstall-macos
+
+on:
+  push:
+    paths:
+      - contrib/install-tetron-suite.sh
+      - contrib/tests/uninstall-macos.test.sh
+      - .github/workflows/uninstall-macos.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  uninstall:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install, uninstall, check
+        run: contrib/tests/uninstall-macos.test.sh
