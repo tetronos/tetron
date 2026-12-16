@@ -266,8 +266,8 @@ Everything that matters lives under `config::config_dir()` -- `/etc/tetron` on L
 # Linux (root-owned tree, 0600 secret_key) -- sudo preserves ownership/perms
 sudo tar czf tetron-backup-$(date +%Y%m%d).tar.gz -C /etc tetron
 
-# macOS (user-owned, no sudo needed)
-tar czf tetron-backup-$(date +%Y%m%d).tar.gz -C ~/.config tetron
+# macOS (the standard root LaunchDaemon install)
+sudo tar czf tetron-backup-$(date +%Y%m%d).tar.gz -C "/var/root/Library/Application Support" tetron
 ```
 
 **Encrypt it before it leaves this machine.** `secret_key` is your identity -- anyone with a copy can impersonate this node on every network it's a member of, so an unencrypted archive sitting in a Downloads folder or an unencrypted cloud bucket is a real leak, not just a theoretical one. [`age`](https://github.com/FiloSottile/age) is the simplest option -- one small binary, no keyring to manage:
@@ -301,15 +301,21 @@ Tetron primarily targets **Linux** (systemd service, x86_64/aarch64) and **macOS
 
 ## Uninstall
 
+Linux and macOS:
+
 ```bash
-tetron leave <network-name>       # optional: leave gracefully first, so the coordinator can prune you
-sudo tetron uninstall             # removes the system service (systemd on Linux, launchd on macOS)
-sudo rm -rf /etc/tetron/          # optional: wipe config + identity on Linux (~/Library/Application
-                                   # Support/tetron on macOS) -- back up /etc/tetron/secret_key first
-                                   # if you need the key
+curl -fsSL https://tetronos.github.io/tetron/uninstall.sh | bash
 ```
 
-Do not run `tetron nuke <network-key>` when uninstalling -- that destroys the network for everyone, not just your machine (`tetron leave` is the per-machine equivalent).
+Windows, in an elevated PowerShell:
+
+```powershell
+irm https://tetronos.github.io/tetron/uninstall.ps1 | iex
+```
+
+Both ask before doing anything and keep this computer's identity and settings unless you answer yes to the question about deleting them, so installing again restores your networks. On Linux and macOS, `curl -fsSL https://tetronos.github.io/tetron/uninstall.sh | bash -s -- --purge` also leaves every network and deletes them (back up `secret_key` first if you need it). Received phone photos and messageboard messages are never deleted.
+
+Do not run `tetron nuke <network-key>` when uninstalling: that destroys the network for everyone, not just your machine (`tetron leave` is the per-machine equivalent).
 
 ## Why this fork
 

@@ -45,6 +45,12 @@ jobs:
           sudo install -m 644 contrib/install-tetron.ps1 _site/install.ps1
           grep -q 'tetron-x86_64-windows.exe' _site/install.ps1 || { echo "install.ps1 is not the installer"; exit 1; }
           ls -la _site
+      - name: Add the uninstallers (uninstall.sh and uninstall.ps1)
+        run: |
+          sudo install -m 644 contrib/uninstall-tetron-suite.sh _site/uninstall.sh
+          sudo install -m 644 contrib/uninstall-tetron.ps1 _site/uninstall.ps1
+          head -1 _site/uninstall.sh | grep -q '^#!' || { echo "uninstall.sh is not a script"; exit 1; }
+          grep -q 'tetron.exe' _site/uninstall.ps1 || { echo "uninstall.ps1 is not the uninstaller"; exit 1; }
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ./_site
