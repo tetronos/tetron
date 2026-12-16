@@ -19,6 +19,7 @@ from libspec import Requirement
 #   PACKAGING-007 (suite script --method) needs -006 to exist as a release
 #     asset, but not the Rust changes.
 #   PACKAGING-008 (shadow detection in the suite script) needs -007.
+#   PACKAGING-020 and -021 are independent; -022 needs both.
 # ==========================================================================
 
 
@@ -572,6 +573,31 @@ class InstallOnNixOS(Requirement):
     says the same. Other commands are unchanged.
     """
     req_id = "PACKAGING-019"
+
+
+class SuiteUninstall(Requirement):
+    """REQUIREMENT-ID: PACKAGING-020
+
+    `install-tetron-suite.sh --uninstall` removes tetron and every add-on it
+    finds, on Linux and macOS. It lists what it found and asks once; without a
+    terminal it needs `--yes`. `--check --uninstall` only lists. Run with sudo
+    from a normal account it stops, because the per-user services belong to
+    that account.
+
+    For each component it first runs the binary's own `uninstall` (core and
+    hosts with sudo, messageboard with `--all`), core after the add-ons. If
+    that fails the binary is kept and the component is reported as failed. A
+    package-owned copy is removed with `apt-get remove` (never purge), and not
+    when other packages would go with it; raw copies are deleted. The tui's
+    invite share script and the `# BEGIN/END TETRON-HOSTS` blocks in
+    `/etc/hosts` are removed (the old file is kept beside it).
+
+    The node identity and settings are kept unless `--purge` is given or the
+    user answers yes to a second question that defaults to no. Before they are
+    deleted every joined network is left; if a leave fails they are kept.
+    Received phone photos and messageboard messages are never deleted.
+    """
+    req_id = "PACKAGING-020"
 
 
 class ReleaseLatestAfterAssets(Requirement):
