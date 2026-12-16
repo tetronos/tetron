@@ -27,7 +27,7 @@ install_suite() {
 echo "== install"
 install_suite
 check "core service running" "sudo launchctl list com.tetron.vpn >/dev/null 2>&1"
-sudo tetron create ci-uninstall --hostname ci-mac
+sudo tetron create --network-name ci-uninstall --hostname ci-mac
 check "network created" "sudo tetron status --json | grep -q ci-uninstall"
 
 echo "== uninstall, keeping identity, answering both prompts with Enter"

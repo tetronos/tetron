@@ -1229,7 +1229,7 @@ purge_data() {
 		"$SYSROOT/Library/Logs/tetron" \
 		"$conf/tetron-webui" "$conf/tetron-systray" "$conf/tetron-tui" "$conf/tetron-sync-receiver" "$conf/tetron-messageboard" \
 		"$share/tetron-webui" "$share/tetron-systray" \
-		"$mac/tetron-webui" "$mac/tetron-systray" "$mac/tetron-tui"; do
+		"$mac/tetron" "$mac/tetron-webui" "$mac/tetron-systray" "$mac/tetron-tui"; do
 		# /var/root is readable only by root, so ask with sudo there.
 		$SUDO test -e "$path" || continue
 		remove_path "$path" && log_info "deleted $path"
