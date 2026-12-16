@@ -229,6 +229,11 @@ class PurgeKeepsNodeDataAndSaysSo(Requirement):
 
     Test: purge in a VM keeps `secret_key` (same checksum) and prints the
     notice.
+
+    On macOS `tetron uninstall` names the launchd daemon's own directories: the
+    plist's `TETRON_CONFIG_DIR`/`TETRON_LOG_DIR`, else
+    `/var/root/Library/Application Support/tetron` and `/Library/Logs/tetron`,
+    never the home of the user who ran sudo, and no `groupdel`.
     """
     req_id = "PACKAGING-013"
 

@@ -229,7 +229,7 @@ pub(crate) fn started_line(reply: &str) -> String {
 
 /// What uninstall and package removal keep, and how to delete it by hand
 /// (PACKAGING-013, purge policy).
-#[cfg_attr(windows, allow(dead_code))] // Unix service managers only
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // Unix service managers only
 pub(crate) fn kept_data_notice(config_dir: &Path, log_dir: &Path) -> String {
     format!(
         "Kept: the node identity and settings in {c} and the logs in {l} \
@@ -238,6 +238,30 @@ pub(crate) fn kept_data_notice(config_dir: &Path, log_dir: &Path) -> String {
          sudo rm -rf {c} {l} && sudo groupdel tetron",
         c = config_dir.display(),
         l = log_dir.display()
+    )
+}
+
+/// The notice on macOS (PACKAGING-013), built from the text of the launchd
+/// plist. `sudo` keeps the caller's HOME, so this process's own default is the
+/// caller's folder; the daemon runs as root and keeps the identity under
+/// `/var/root` unless the plist overrides it. macOS has no `groupdel`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn macos_kept_data_notice(plist: &str) -> String {
+    // The string that follows `<key>name</key>` in the plist.
+    let value = |name: &str| {
+        let rest = plist.split_once(&format!("<key>{name}</key>"))?.1;
+        let rest = rest.split_once("<string>")?.1;
+        Some(rest.split_once("</string>")?.0.to_string())
+    };
+    let config = value("TETRON_CONFIG_DIR")
+        .unwrap_or_else(|| "/var/root/Library/Application Support/tetron".to_string());
+    let log = value("TETRON_LOG_DIR").unwrap_or_else(|| "/Library/Logs/tetron".to_string());
+    // Quoted: "Application Support" has a space.
+    format!(
+        "Kept: the node identity and settings in {config} and the logs in {log} \
+         (removing tetron never deletes them; without the identity this node \
+         drops out of its networks). To delete them: \
+         sudo rm -rf \"{config}\" \"{log}\""
     )
 }
 
@@ -1043,7 +1067,7 @@ fn vendor_unit_path() -> Option<PathBuf> {
 /// `TETRON_CONFIG_DIR` and `TETRON_LOG_DIR` from systemd's `Environment=`
 /// property (`systemctl show -p Environment --value`), so uninstall names the
 /// directories the service actually used (PACKAGING-013).
-#[cfg_attr(windows, allow(dead_code))] // Unix service managers only
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // Unix service managers only
 pub(crate) fn service_env_dirs(env: &str) -> (Option<String>, Option<String>) {
     let get = |key: &str| {
         env.split_whitespace()
@@ -1055,7 +1079,7 @@ pub(crate) fn service_env_dirs(env: &str) -> (Option<String>, Option<String>) {
 
 /// Print what uninstall keeps. `service_env` is the unit's `Environment=`
 /// value when known; it wins over this process's defaults (PACKAGING-013).
-#[cfg_attr(windows, allow(dead_code))] // Unix service managers only
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // Unix service managers only
 fn print_kept_data_notice(service_env: Option<&str>) {
     let (config, log) = service_env.map(service_env_dirs).unwrap_or((None, None));
     let config = match config {
@@ -1119,10 +1143,12 @@ pub(crate) fn cmd_uninstall_service() -> Result<()> {
     {
         let path = Path::new("/Library/LaunchDaemons/com.tetron.vpn.plist");
         if path.exists() {
+            // Read the directories the daemon uses before the plist is gone.
+            let plist = std::fs::read_to_string(path).unwrap_or_default();
             run_cmd("launchctl", &["unload", "-w", &path.to_string_lossy()]);
             std::fs::remove_file(path)?;
             println!("Removed launchd daemon.");
-            print_kept_data_notice(None);
+            println!("{}", macos_kept_data_notice(&plist));
         } else {
             println!("Service not installed.");
         }
@@ -1475,6 +1501,25 @@ mod tests {
     fn kept_data_notice_uses_custom_dirs() {
         let n = kept_data_notice(Path::new("/srv/t"), Path::new("/srv/l"));
         assert!(n.contains("sudo rm -rf /srv/t /srv/l"), "{n}");
+    }
+
+    // PACKAGING-013: macOS names the daemon's folders, not the sudo caller's.
+    #[test]
+    fn macos_notice_defaults_to_the_root_daemon_dirs() {
+        let n = macos_kept_data_notice("<dict></dict>");
+        assert!(
+            n.contains("sudo rm -rf \"/var/root/Library/Application Support/tetron\" \"/Library/Logs/tetron\""),
+            "{n}"
+        );
+        assert!(!n.contains("groupdel"), "{n}");
+    }
+
+    #[test]
+    fn macos_notice_uses_plist_overrides() {
+        let n = macos_kept_data_notice(
+            "<key>TETRON_CONFIG_DIR</key>\n <string>/srv/t</string>\n<key>TETRON_LOG_DIR</key><string>/srv/l</string>",
+        );
+        assert!(n.contains("sudo rm -rf \"/srv/t\" \"/srv/l\""), "{n}");
     }
 
     #[test]
