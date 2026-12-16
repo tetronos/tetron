@@ -17,6 +17,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - The installer no longer skips everything when GitHub's hourly request limit is reached (error 403).
+- Joining a network no longer fails with "stream finished early (0 bytes read)" after an earlier attempt that the coordinator accepted but the joiner never completed.
+- One unresponsive peer no longer stalls a join or makes `tetron kick` hang.
 
 ### Added
 
