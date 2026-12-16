@@ -15,7 +15,12 @@ permissions:
 
 jobs:
   uninstall:
-    runs-on: macos-latest
+    # Both Mac processor types; arm64 runners are sometimes not available.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
