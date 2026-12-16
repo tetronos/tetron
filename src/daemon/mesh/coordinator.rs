@@ -418,6 +418,48 @@ fn spawn_coordinator_dial_retry(
     });
 }
 
+/// JOIN-REPEAT-001: answer a `JoinRequest` from a peer the roster already
+/// lists. That happens when an earlier join was admitted but the joiner never
+/// got its `Welcome`, so it tries again. Its identity key is the proof of
+/// membership, so the current roster is sent back; a presented invite is spent,
+/// as a join would spend it. A peer removed meanwhile is told so.
+async fn answer_member_join(
+    mut send: iroh::endpoint::SendStream,
+    remote_id: EndpointId,
+    state: &SharedNetworkState,
+    blob_store: &FsStore,
+    dht_notify: &Option<Arc<tokio::sync::Notify>>,
+    invite_secret: Option<Vec<u8>>,
+) {
+    let (listed, spent) = {
+        let mut s = state.write().unwrap();
+        let listed = s.members.all().into_iter().any(|m| m.identity == remote_id);
+        let spent = listed
+            && invite_secret.is_some_and(|secret| {
+                crate::membership::consume_invite(&mut s.invites, &secret, now_secs()).is_some()
+            });
+        (listed, spent)
+    };
+    if spent {
+        update_snapshot_and_publish(state, blob_store, dht_notify).await;
+    }
+    let reply = if listed {
+        tracing::info!(peer = %remote_id.fmt_short(), "listed member joined again; welcomed");
+        let s = state.read().unwrap();
+        ControlMsg::Welcome {
+            members: s.roster(),
+            approved: s.approved_snapshot(),
+        }
+    } else {
+        ControlMsg::JoinDenied {
+            reason: "not a member of this network any more; try again".to_string(),
+        }
+    };
+    if let Err(e) = control::send_msg(&mut send, &reply).await {
+        tracing::warn!(peer = %remote_id.fmt_short(), error = %e, "failed to answer join request");
+    }
+}
+
 /// Coordinator-side per-member control reader. Continuously accepts control
 /// streams from one member and answers `Ping`; a `MeshHello` carrying a
 /// changed `veilid_node_id` is applied to the roster and republished
@@ -441,8 +483,8 @@ pub(crate) fn spawn_coordinator_control_reader(
                 _ = token.cancelled() => return,
                 r = conn.accept_bi() => r,
             };
-            let mut recv = match accepted {
-                Ok((_send, recv)) => recv,
+            let (send, mut recv) = match accepted {
+                Ok(pair) => pair,
                 Err(_) => return, // connection closed
             };
             let msg = match control::recv_msg(&mut recv).await {
@@ -464,6 +506,19 @@ pub(crate) fn spawn_coordinator_control_reader(
             }
             match msg {
                 ControlMsg::Ping { nonce } => respond_pong(&conn, nonce).await,
+                // JOIN-REPEAT-001: the joiner waits on this very stream, so
+                // unlike other messages the answer goes back on its send half.
+                ControlMsg::JoinRequest { invite_secret, .. } => {
+                    answer_member_join(
+                        send,
+                        remote_id,
+                        &state,
+                        &blob_store,
+                        &dht_notify,
+                        invite_secret,
+                    )
+                    .await;
+                }
                 ControlMsg::MeshHello {
                     veilid_node_id: Some(node_id),
                     ..

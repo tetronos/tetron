@@ -2367,3 +2367,28 @@ class RestoreLeavesWhenRemoved(Requirement):
     """
 
     req_id = "RESTORE-REMOVED-001"
+
+
+class RepeatJoinByListedMember(Requirement):
+    """REQUIREMENT-ID: JOIN-REPEAT-001
+
+    A `JoinRequest` from a peer the coordinator's roster already lists is
+    answered on the same stream with `Welcome` (roster and approved list). It
+    was dropped unanswered, so a joiner whose first `Welcome` was lost could
+    never get in: it read "stream finished early (0 bytes read)" until it was
+    kicked. A presented invite secret is consumed. A peer no longer listed gets
+    `JoinDenied`.
+    """
+    req_id = "JOIN-REPEAT-001"
+
+
+class BoundedControlBroadcast(Requirement):
+    """REQUIREMENT-ID: BROADCAST-BOUNDED-001
+
+    A control message to one peer gives up after 5 seconds, and a broadcast
+    (`MemberSync`, `MemberApproved` and the rest) sends to all peers at once.
+    One peer that stopped accepting streams used to block the loop: a new
+    member never got its `Welcome` and `tetron kick` never returned.
+    Independent of JOIN-REPEAT-001.
+    """
+    req_id = "BROADCAST-BOUNDED-001"

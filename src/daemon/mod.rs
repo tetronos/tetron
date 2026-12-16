@@ -1685,9 +1685,18 @@ impl MeshManager {
 /// drop the request stream's send half, so a reply can't ride it back). Returns
 /// the result so callers can log per-peer failures.
 async fn open_and_send(conn: &Connection, msg: &ControlMsg) -> Result<()> {
-    let (mut send, _recv) = conn.open_bi().await.context("open control stream")?;
-    control::send_msg(&mut send, msg).await
+    // BROADCAST-BOUNDED-001: a peer that stopped reading leaves `open_bi`
+    // waiting for stream credit that never comes, so the wait is bounded.
+    tokio::time::timeout(CONTROL_SEND_TIMEOUT, async {
+        let (mut send, _recv) = conn.open_bi().await.context("open control stream")?;
+        control::send_msg(&mut send, msg).await
+    })
+    .await
+    .context("control message timed out")?
 }
+
+/// How long one peer may take to accept a control message.
+const CONTROL_SEND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 async fn send_member_sync(conn: &Connection) {
     let _ = open_and_send(conn, &ControlMsg::MemberSync).await;
@@ -1700,20 +1709,27 @@ async fn respond_pong(conn: &Connection, nonce: u64) {
 }
 
 async fn broadcast_member_sync(peers: &PeerTable, exclude_ip: Option<Ipv4Addr>) {
-    for (ip, conn) in peers.all_connections() {
-        if Some(ip) == exclude_ip {
-            continue;
-        }
-        if let Err(e) = open_and_send(&conn, &ControlMsg::MemberSync).await {
-            tracing::warn!(peer_ip = %ip, error = %e, "failed to sync members");
-        }
-    }
+    // BROADCAST-BOUNDED-001: all peers at once, so a slow one delays no other.
+    let sends = peers
+        .all_connections()
+        .into_iter()
+        .filter(|(ip, _)| Some(*ip) != exclude_ip)
+        .map(|(ip, conn)| async move {
+            if let Err(e) = open_and_send(&conn, &ControlMsg::MemberSync).await {
+                tracing::warn!(peer_ip = %ip, error = %e, "failed to sync members");
+            }
+        });
+    futures::future::join_all(sends).await;
 }
 
 async fn broadcast_control_msg(peers: &PeerTable, msg: &ControlMsg) {
-    for (_ip, conn) in peers.all_connections() {
-        let _ = open_and_send(&conn, msg).await;
-    }
+    let sends = peers
+        .all_connections()
+        .into_iter()
+        .map(|(_ip, conn)| async move {
+            let _ = open_and_send(&conn, msg).await;
+        });
+    futures::future::join_all(sends).await;
 }
 
 #[cfg(test)]
@@ -3961,5 +3977,159 @@ mod check_authorized_tests {
         // With no operator configured, the would-be operators are just users.
         assert!(MeshManager::authorize(&mutate, Some(&operator), Operator::default).is_some());
         assert!(MeshManager::authorize(&mutate, Some(&win_op), Operator::default).is_some());
+    }
+}
+
+// JOIN-REPEAT-001 and BROADCAST-BOUNDED-001, over real loopback connections.
+#[cfg(test)]
+mod join_repeat_and_broadcast_tests {
+    use super::*;
+    use crate::membership::default_subnet;
+    use iroh::Endpoint;
+    use iroh::endpoint::{Connection, QuicTransportConfig, presets};
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    const ALPN: &[u8] = b"tetron/test/join-repeat";
+    const LIMIT: Duration = Duration::from_secs(20);
+
+    /// Two connected endpoints: (dialer side, acceptor side). `max_streams`
+    /// limits how many streams the acceptor lets the dialer open at once.
+    async fn pair(max_streams: Option<u32>) -> (Endpoint, Endpoint, Connection, Connection) {
+        let mut builder = Endpoint::builder(presets::Minimal).alpns(vec![ALPN.to_vec()]);
+        if let Some(n) = max_streams {
+            builder = builder.transport_config(
+                QuicTransportConfig::builder()
+                    .max_concurrent_bidi_streams(n.into())
+                    .build(),
+            );
+        }
+        let acceptor = builder.bind().await.expect("bind acceptor");
+        let dialer = Endpoint::builder(presets::Minimal)
+            .bind()
+            .await
+            .expect("bind dialer");
+        let addr = acceptor.addr();
+        let (out, inc) = tokio::join!(dialer.connect(addr, ALPN), async {
+            acceptor.accept().await.expect("incoming").await
+        });
+        (
+            dialer,
+            acceptor,
+            out.expect("connect"),
+            inc.expect("accept"),
+        )
+    }
+
+    /// A coordinator's state whose roster lists `member`.
+    fn state_with_member(member: EndpointId) -> SharedNetworkState {
+        let net_secret = SecretKey::from_bytes(&[5u8; 32]);
+        let mut members = MemberList::new();
+        members
+            .add(Member {
+                identity: member,
+                ip: crate::membership::derive_ip(&member, default_subnet()),
+                is_coordinator: false,
+                hostname: Some("mac".to_string()),
+                collision_index: 0,
+                last_seen: None,
+                veilid_node_id: None,
+            })
+            .expect("add member");
+        Arc::new(RwLock::new(NetworkState {
+            generation: 0,
+            members,
+            approved: ApprovedList::new(),
+            snapshot: None,
+            network_public_key: net_secret.public(),
+            network_secret_key: Some(net_secret),
+            network_name: Some("test-net".to_string()),
+            mode: GroupMode::Restricted,
+            subnet: default_subnet(),
+            reusable_keys: BTreeMap::new(),
+            invites: BTreeMap::new(),
+            nuke_proposals: BTreeMap::new(),
+            nuke_consensus_threshold: crate::membership::default_nuke_consensus_threshold(),
+        }))
+    }
+
+    /// Sends a `JoinRequest` from a connected peer to a coordinator's control
+    /// reader whose roster holds `listed`, and returns the reply.
+    async fn join_reply(listed: Option<EndpointId>) -> Result<ControlMsg> {
+        let (dialer, _acceptor, joiner, coordinator) = pair(None).await;
+        let remote = coordinator.remote_id();
+        assert_eq!(remote, dialer.id());
+        let tmp = tempfile::tempdir().unwrap();
+        spawn_coordinator_control_reader(
+            coordinator,
+            remote,
+            CancellationToken::new(),
+            Arc::new(crate::ratelimit::GlobalRateLimiter::with_params(10, 3, 50)),
+            state_with_member(listed.unwrap_or(remote)),
+            FsStore::load(tmp.path()).await.unwrap(),
+            None,
+        );
+        let (mut send, mut recv) = joiner.open_bi().await.unwrap();
+        control::send_msg(
+            &mut send,
+            &ControlMsg::JoinRequest {
+                invite_secret: Some(vec![1; 16]),
+                hostname: Some("mac".to_string()),
+                veilid_node_id: None,
+            },
+        )
+        .await
+        .unwrap();
+        tokio::time::timeout(LIMIT, control::recv_msg(&mut recv))
+            .await
+            .expect("no reply in time")
+    }
+
+    // JOIN-REPEAT-001
+    #[tokio::test]
+    async fn a_listed_member_that_joins_again_is_welcomed() {
+        match join_reply(None).await.expect("a reply") {
+            ControlMsg::Welcome { members, .. } => assert_eq!(members.len(), 1),
+            other => panic!("expected Welcome, got {other:?}"),
+        }
+    }
+
+    // JOIN-REPEAT-001
+    #[tokio::test]
+    async fn a_peer_no_longer_listed_is_told_so() {
+        let other = SecretKey::from_bytes(&[7u8; 32]).public();
+        match join_reply(Some(other)).await.expect("a reply") {
+            ControlMsg::JoinDenied { reason } => assert!(reason.contains("member"), "{reason}"),
+            other => panic!("expected JoinDenied, got {other:?}"),
+        }
+    }
+
+    // BROADCAST-BOUNDED-001
+    #[tokio::test]
+    async fn a_stalled_peer_does_not_stall_a_broadcast() {
+        let (_d1, _a1, stalled, _keep) = pair(Some(0)).await;
+        let (_d2, _a2, healthy, healthy_far) = pair(None).await;
+        let peers = PeerTable::new();
+        // The stalled peer has the lower address, so a one-by-one loop meets it.
+        for (n, conn) in [(2u8, stalled), (3u8, healthy)] {
+            let id = conn.remote_id();
+            peers.add(
+                Ipv4Addr::new(10, 88, 0, n),
+                format!("200::{n}").parse().unwrap(),
+                conn,
+                id,
+                "test-net",
+            );
+        }
+        let got = async {
+            let (_send, mut recv) = healthy_far.accept_bi().await.unwrap();
+            control::recv_msg(&mut recv).await.unwrap()
+        };
+        let all = async { tokio::join!(broadcast_member_sync(&peers, None), got) };
+        let (_, msg) = tokio::time::timeout(LIMIT, all)
+            .await
+            .expect("broadcast stalled");
+        assert!(matches!(msg, ControlMsg::MemberSync), "{msg:?}");
     }
 }
