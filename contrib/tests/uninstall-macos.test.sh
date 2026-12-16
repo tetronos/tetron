@@ -5,7 +5,7 @@
 set -uo pipefail
 [ "$(uname -s)" = Darwin ] && [ "${GITHUB_ACTIONS:-}" = true ] \
 	|| { echo "refusing: this test only runs on a macOS CI runner" >&2; exit 1; }
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 fails=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
