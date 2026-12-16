@@ -600,6 +600,17 @@ class SuiteUninstall(Requirement):
     req_id = "PACKAGING-020"
 
 
+class WindowsUninstall(Requirement):
+    """REQUIREMENT-ID: PACKAGING-021
+
+    `contrib/uninstall-tetron.ps1` removes tetron, tetron-webui and
+    tetron-systray on Windows from an elevated PowerShell by running each
+    program's `uninstall`. It keeps `%ProgramData%\\tetron` unless the user
+    answers yes to a question that defaults to no.
+    """
+    req_id = "PACKAGING-021"
+
+
 class ReleaseLatestAfterAssets(Requirement):
     """REQUIREMENT-ID: RELEASE-LATEST-001
 
