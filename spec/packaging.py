@@ -611,6 +611,17 @@ class WindowsUninstall(Requirement):
     req_id = "PACKAGING-021"
 
 
+class PublishedUninstaller(Requirement):
+    """REQUIREMENT-ID: PACKAGING-022
+
+    The Pages site publishes `uninstall.sh` (runs the published `install.sh`
+    with `--uninstall`, passing its own options on) and `uninstall.ps1`, and
+    the project web page and README show both one-line commands next to the
+    install commands. Needs PACKAGING-020 and PACKAGING-021.
+    """
+    req_id = "PACKAGING-022"
+
+
 class ReleaseLatestAfterAssets(Requirement):
     """REQUIREMENT-ID: RELEASE-LATEST-001
 
