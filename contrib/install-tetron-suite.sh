@@ -145,6 +145,17 @@
 #                            package-owned copy is reported on every run; at
 #                            a terminal the script offers to remove the raw
 #                            copy (default no).
+#   --uninstall              remove tetron and every add-on found, instead of
+#                            installing. Lists them and asks first. Your
+#                            identity and settings are kept unless you say
+#                            otherwise at the second question. The one-line
+#                            form is:
+#                              curl -fsSL https://tetronos.github.io/tetron/uninstall.sh | bash
+#   --purge                  with --uninstall: also leave every network and
+#                            delete this computer's identity, settings and
+#                            logs. This cannot be undone.
+#   --yes                    with --uninstall: do not ask. Needed where there
+#                            is no terminal.
 #   --yes-core               accepted for compatibility; has no effect.
 #   -h, --help               show this text.
 
@@ -196,6 +207,9 @@ INSTALL_ALL=0
 SELECTION_FLAG_GIVEN=0
 METHOD=auto
 EXPECT_METHOD=0
+UNINSTALL=0
+PURGE=0
+ASSUME_YES=0
 
 for arg in "$@"; do
 	# `--method VALUE`: the value is the next argument.
@@ -208,6 +222,9 @@ for arg in "$@"; do
 	--method) EXPECT_METHOD=1 ;;
 	--method=*) METHOD="${arg#--method=}" ;;
 	--check) CHECK_ONLY=1 ;;
+	--uninstall) UNINSTALL=1 ;;
+	--purge) PURGE=1 ;;
+	--yes) ASSUME_YES=1 ;;
 	# Accepted and ignored: core is upgraded by default.
 	--yes-core) ;;
 	--no-core) NO_CORE=1 ;;
@@ -235,6 +252,17 @@ auto | binary | deb) ;;
 *) fatal "--method must be auto, binary or deb (got: $METHOD)" ;;
 esac
 
+# --uninstall always covers everything found, so selection options make no sense.
+if [ "$UNINSTALL" -eq 1 ]; then
+	[ "$((SELECTION_FLAG_GIVEN + NO_CORE + MUSL_OVERRIDE))" -eq 0 ] && [ "$METHOD" = auto ] \
+		|| fatal "--uninstall removes everything found; it takes only --purge, --yes and --check"
+	# The webui, systray and other per-user services belong to your account, not root's.
+	[ "$(id -u)" -ne 0 ] || [ -z "${SUDO_USER:-}" ] || [ "${SUDO_USER:-}" = root ] \
+		|| fatal "run the uninstaller without sudo; it asks for your password when it needs it"
+elif [ "$((PURGE + ASSUME_YES))" -gt 0 ]; then
+	fatal "--purge and --yes only apply to --uninstall"
+fi
+
 [ "$CORE_ONLY" -eq 1 ] && [ "$((INSTALL_WEBUI + INSTALL_TUI + INSTALL_SYSTRAY + INSTALL_HOSTS + INSTALL_SYNC_RECEIVER + INSTALL_MESSAGEBOARD + INSTALL_BACKUP + INSTALL_ALL))" -gt 0 ] \
 	&& fatal "--core-only installs core alone and cannot be combined with --install-* options; those already include core, so run again without --core-only"
 
@@ -250,7 +278,7 @@ SUDO=sudo
 if [ "$CHECK_ONLY" -ne 1 ]; then
 	[ -z "$SUDO" ] || command -v sudo >/dev/null 2>&1 \
 		|| fatal "sudo is required to install into /usr/local/bin (or run this script as root)"
-	command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 \
+	[ "$UNINSTALL" -eq 1 ] || command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 \
 		|| fatal "sha256sum or shasum is required to verify downloads"
 fi
 
@@ -445,7 +473,9 @@ DECLINED=""
 # Components are installed in list order. tui comes before systray because
 # the tray adds its "Open tui" menu item only if tetron-tui is already there.
 COMPONENTS=(core)
-if [ "$INSTALL_ALL" -eq 1 ]; then
+if [ "$UNINSTALL" -eq 1 ]; then
+	: # nothing to select: uninstall_suite (below) finds what is installed
+elif [ "$INSTALL_ALL" -eq 1 ]; then
 	COMPONENTS=(core webui tui systray hosts sync-receiver messageboard backup)
 elif [ "$SELECTION_FLAG_GIVEN" -eq 1 ]; then
 	[ "$CORE_ONLY" -eq 1 ] || {
@@ -518,7 +548,7 @@ fi
 # Add every component already installed, so it is upgraded with the rest: the
 # add-ons talk to the core daemon and need matching releases. --check reports
 # them too.
-if [ "$CORE_ONLY" -ne 1 ]; then
+if [ "$CORE_ONLY" -ne 1 ] && [ "$UNINSTALL" -ne 1 ]; then
 	for comp in core webui tui systray hosts sync-receiver messageboard backup; do
 		component_installed "$comp" || continue
 		in_list "$comp" "$DECLINED" && continue
@@ -1090,6 +1120,178 @@ install_invite_serve() {
 	command -v python3 >/dev/null 2>&1 \
 		|| log_warn "tui: python3 is not installed; the invite share needs it"
 }
+
+# --- uninstall (PACKAGING-020) ---
+# Where system files live. TETRON_SUITE_ROOT is for the sandbox tests only.
+SYSROOT="${TETRON_SUITE_ROOT:-}"
+
+# Every copy of a component's binary: each one on PATH, the default install
+# directory, and ~/.local/bin where older installers put add-ons.
+uninstall_copies() {
+	local bin cand
+	bin="$(component_binary "$1")"
+	{
+		path_copies "$bin"
+		for cand in "$(component_default_dir)/$bin" "$HOME/.local/bin/$bin"; do
+			[ -e "$cand" ] && printf '%s\n' "$cand"
+		done
+	} | awk '!seen[$0]++'
+}
+
+# Deletes one file or directory, with sudo only when it is outside your home.
+remove_path() {
+	case "$1" in
+	"$HOME"/*) rm -rf -- "$1" ;;
+	*) $SUDO rm -rf -- "$1" ;;
+	esac
+}
+
+# Removes one component: its service first, using the program's own
+# `uninstall`, then the program itself. The program is kept when the service
+# could not be removed, so nothing is left running without a way to remove it.
+uninstall_component() {
+	local comp="$1" copies first copy pkg prefix="" extra=""
+	copies="$(uninstall_copies "$comp")"
+	first="$(printf '%s\n' "$copies" | head -1)"
+	[ "$(component_service_needs_sudo "$comp")" -eq 1 ] && prefix="$SUDO"
+	[ "$comp" = messageboard ] && extra="--all"
+	case "$comp" in
+	tui | backup) ;; # no service
+	*)
+		if [ -n "$first" ]; then
+			$prefix "$first" uninstall $extra \
+				|| { log_error "$comp: '$first uninstall' failed -- left installed"; return 1; }
+		fi
+		;;
+	esac
+	while IFS= read -r copy; do
+		[ -n "$copy" ] || continue
+		# An earlier apt-get remove may already have taken this one.
+		[ -e "$copy" ] || continue
+		pkg="$(dpkg_owner "$copy")"
+		if [ -n "$pkg" ]; then
+			replace_guard_remove "$comp" "$pkg" || return 1
+		else
+			remove_path "$copy" || { log_error "$comp: could not remove $copy"; return 1; }
+			log_info "$comp: removed $copy"
+		fi
+	done <<<"$copies"
+	hash -r
+	log_pass "$comp: removed"
+}
+
+# apt-get remove (not purge, so configuration stays), refusing when other
+# packages would be removed along with it.
+replace_guard_remove() {
+	local comp="$1" pkg="$2" sim others
+	sim="$(apt-get -s remove "$pkg" 2>/dev/null)" \
+		|| { log_error "$comp: could not simulate 'apt-get remove $pkg'"; return 1; }
+	others="$(printf '%s\n' "$sim" | awk -v p="$pkg" '$1 == "Remv" && $2 != p { printf "%s ", $2 }')"
+	[ -z "$others" ] \
+		|| { log_error "$comp: removing package $pkg would also remove: ${others% } -- left installed"; return 1; }
+	$SUDO env DEBIAN_FRONTEND=noninteractive apt-get remove -y "$pkg" \
+		|| { log_error "$comp: apt-get could not remove $pkg"; return 1; }
+}
+
+# Leaves every joined network, so the others stop listing this computer.
+# Fails if any could not be left (for example you are its only admin).
+leave_all_networks() {
+	local bin net out failed=0
+	bin="$(command -v tetron 2>/dev/null)" || return 0
+	# No answer from the daemon means we cannot know what is joined.
+	out="$("$bin" status --json 2>/dev/null)" \
+		|| { log_error "core: 'tetron status' failed, so networks cannot be left"; return 1; }
+	for net in $(printf '%s' "$out" | grep -o '"network": *"[^"]*"' | sed 's/.*: *"//; s/"$//' | sort -u); do
+		log_info "core: leaving network $net"
+		"$bin" leave "$net" || failed=1
+	done
+	return "$failed"
+}
+
+# Takes the names tetron-hosts wrote out of /etc/hosts, keeping a copy of the
+# old file. A BEGIN line without its END line leaves the file untouched.
+strip_hosts_block() {
+	local hosts="$SYSROOT/etc/hosts" new="$WORKDIR/hosts"
+	grep -q '^# BEGIN TETRON-HOSTS ' "$hosts" 2>/dev/null || return 0
+	awk '/^# BEGIN TETRON-HOSTS /{skip=1} !skip{print} /^# END TETRON-HOSTS/{skip=0} END{exit skip}' "$hosts" >"$new" \
+		|| { log_warn "hosts: unfinished TETRON-HOSTS block in $hosts -- edit it by hand"; return 0; }
+	$SUDO cp -p "$hosts" "$hosts.before-tetron-uninstall"
+	# Written in place so the file keeps its owner and mode.
+	$SUDO tee "$hosts" <"$new" >/dev/null && log_info "hosts: removed tetron names from $hosts"
+}
+
+# Identity, settings and logs. Messageboard messages (~/.local/share) and
+# received photos are deliberately not listed.
+purge_data() {
+	local path share="${XDG_DATA_HOME:-$HOME/.local/share}" conf="${XDG_CONFIG_HOME:-$HOME/.config}" mac="$HOME/Library/Application Support"
+	for path in "$SYSROOT/etc/tetron" "$SYSROOT/var/log/tetron" "$SYSROOT/etc/tetron-hosts" \
+		"$SYSROOT/var/root/Library/Application Support/tetron" "$SYSROOT/var/root/Library/Application Support/tetron-hosts" \
+		"$SYSROOT/Library/Logs/tetron" \
+		"$conf/tetron-webui" "$conf/tetron-systray" "$conf/tetron-tui" "$conf/tetron-sync-receiver" "$conf/tetron-messageboard" \
+		"$share/tetron-webui" "$share/tetron-systray" \
+		"$mac/tetron-webui" "$mac/tetron-systray" "$mac/tetron-tui"; do
+		# /var/root is readable only by root, so ask with sudo there.
+		$SUDO test -e "$path" || continue
+		remove_path "$path" && log_info "deleted $path"
+	done
+	if [ "$plat_os" = linux ] && command -v groupdel >/dev/null 2>&1 && getent group tetron >/dev/null 2>&1; then
+		$SUDO groupdel tetron || log_warn "could not delete the tetron group"
+	fi
+}
+
+uninstall_suite() {
+	local comp found="" reply failed=""
+	# Add-ons first; core last, since they talk to its daemon.
+	for comp in messageboard sync-receiver hosts systray webui tui backup core; do
+		component_installed "$comp" || [ -n "$(uninstall_copies "$comp")" ] || continue
+		found="$found $comp"
+	done
+	if [ -z "$found" ] && [ "$PURGE" -ne 1 ]; then
+		log_info "nothing to uninstall (add --purge to delete identity and settings left behind)"
+		return 0
+	fi
+	log_info "installed here:${found:- nothing}"
+	[ "$CHECK_ONLY" -eq 1 ] && return 0
+	if [ "$ASSUME_YES" -ne 1 ]; then
+		have_tty || fatal "no terminal to confirm at: add --yes to uninstall without asking"
+		read -r -p "Uninstall all of the above? [Y/n] " reply < /dev/tty
+		[[ "$reply" =~ ^[Nn]$ ]] && { log_info "nothing was changed"; return 0; }
+		if [ "$PURGE" -ne 1 ]; then
+			read -r -p "Also delete this computer's tetron identity and settings? This cannot be undone. [y/N] " reply < /dev/tty
+			[[ "$reply" =~ ^[Yy]$ ]] && PURGE=1
+		fi
+	fi
+	# Leaving needs the daemon, so it happens before anything is removed.
+	if [ "$PURGE" -eq 1 ] && ! leave_all_networks; then
+		log_warn "keeping your identity and settings, because a network could not be left"
+		PURGE=0
+		failed=" purge"
+	fi
+	for comp in $found; do
+		uninstall_component "$comp" || failed="$failed $comp"
+	done
+	if in_list tui "$found" && ! in_list tui "$failed" && [ "$(component_origin "$INVITE_SERVE_DEST")" = binary ]; then
+		remove_path "$INVITE_SERVE_DEST"
+	fi
+	strip_hosts_block
+	# A component left installed may still be using its settings.
+	if [ "$PURGE" -eq 1 ] && [ -z "$failed" ]; then
+		purge_data
+		log_pass "identity and settings deleted"
+	else
+		log_info "identity and settings were kept: installing again restores this computer's networks"
+	fi
+	if [ -n "$failed" ]; then
+		log_fail "not finished:$failed"
+		return 1
+	fi
+	log_pass "tetron is uninstalled"
+}
+
+if [ "$UNINSTALL" -eq 1 ]; then
+	uninstall_suite
+	exit $?
+fi
 
 any_failed=0
 # Components that failed. One failure does not stop the others; all are
