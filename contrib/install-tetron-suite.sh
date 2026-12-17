@@ -20,8 +20,8 @@
 #   backup         tetron-backup.sh, a script that backs up tetron's settings
 #
 # What this script does for each selected component, in order:
-#   1. Asks GitHub (api.github.com) for the latest release of the component's
-#      repository. All repositories are under github.com/tetronos/.
+#   1. Asks GitHub (api.github.com, or its release pages when the API does not
+#      answer) for the latest release of the component's repository. All repositories are under github.com/tetronos/.
 #   2. If that version is installed and its service is running, moves on.
 #      Otherwise downloads the binary built for this OS and CPU, plus its
 #      .sha256 checksum file, from that exact release over HTTPS. The binary
@@ -74,8 +74,7 @@
 #     latest release. Both change over time, so read the copy you are about
 #     to run.
 #   - GitHub allows 60 API requests per hour per IP address without login. If
-#     the limit is reached, the affected components are reported as failed;
-#     run the script again later.
+#     the limit is reached, the script reads the release pages instead.
 #
 # Choosing components:
 #   With no --install-* or --core-only option, the script chooses:
@@ -748,7 +747,29 @@ warn_if_shadowed() {
 # tag (tag_from_json) and the .deb asset (deb_asset_from_json) are read from
 # it, so the unauthenticated rate limit is not doubled by --method.
 release_json() {
-	curl -fsSL "https://api.github.com/repos/$1/releases/latest"
+	# GitHub allows 60 unauthenticated API requests per hour per address, which
+	# an office, a mobile carrier or a CI runner can use up (PACKAGING-023).
+	curl -fsSL "https://api.github.com/repos/$1/releases/latest" 2>/dev/null \
+		|| release_json_from_web "$1"
+}
+
+# The same facts from GitHub's web pages, which that limit does not cover: the
+# tag from where releases/latest redirects to, and the file names from the
+# release's asset list. Printed in the shape the API answer is read in. With no
+# asset list only the names are missing, so the plain binary is still installed.
+release_json_from_web() {
+	local repo="$1" url tag page
+	url="$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest")" || return 1
+	case "$url" in
+	*/releases/tag/*) tag="${url##*/}" ;;
+	*) return 1 ;;
+	esac
+	log_info "GitHub's API did not answer (often its hourly limit); using the release page of $repo"
+	printf '{\n"tag_name": "%s",\n' "$tag"
+	page="$(curl -fsSL "https://github.com/$repo/releases/expanded_assets/$tag" 2>/dev/null)" || page=""
+	printf '%s\n' "$page" | grep -o "/$repo/releases/download/$tag/[^\"]*" \
+		| sed 's#.*/##' | sort -u | sed 's/.*/"name": "&",/'
+	printf '}\n'
 }
 
 # Reads a release JSON on stdin and prints its tag (e.g. "v0.14.3").
@@ -1320,7 +1341,7 @@ for comp in "${COMPONENTS[@]}"; do
 	current="$(installed_version "$dest")"
 	release="$(release_json "$(component_repo "$comp")")" \
 		&& tag="$(printf '%s' "$release" | tag_from_json)" || {
-		log_error "$comp: failed to query latest release -- skipping"
+		log_error "$comp: could not reach GitHub to find the latest release -- skipping; run this again in a few minutes"
 		failed="$failed $comp"
 		continue
 	}

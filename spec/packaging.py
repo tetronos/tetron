@@ -622,6 +622,19 @@ class PublishedUninstaller(Requirement):
     req_id = "PACKAGING-022"
 
 
+class SuiteWithoutGitHubApi(Requirement):
+    """REQUIREMENT-ID: PACKAGING-023
+
+    When `api.github.com` does not answer (its unauthenticated limit is 60
+    requests an hour per address), `install-tetron-suite.sh` takes the tag from
+    the `releases/latest` redirect and the asset names from the release's asset
+    list, and installs as usual. Without the asset list it installs the plain
+    binary. Only when both routes fail is a component reported as failed, with
+    advice to run again.
+    """
+    req_id = "PACKAGING-023"
+
+
 class ReleaseLatestAfterAssets(Requirement):
     """REQUIREMENT-ID: RELEASE-LATEST-001
 

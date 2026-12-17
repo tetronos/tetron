@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- The installer no longer skips everything when GitHub's hourly request limit is reached (error 403).
+
 ### Added
 
 - One-line uninstall for Linux and macOS (`curl -fsSL https://tetronos.github.io/tetron/uninstall.sh | bash`, or `install-tetron-suite.sh --uninstall`) and for Windows (`irm https://tetronos.github.io/tetron/uninstall.ps1 | iex`). The node identity is kept unless you choose to delete it.

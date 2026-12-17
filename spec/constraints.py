@@ -429,7 +429,8 @@ class SuiteInstallerShellTestsGate(Constraint):
     and `install-suite-method.test.sh` (decision tables for
     `confirm_sudo_install` and `--method`), `install-suite-method-flow.test.sh`
     (stubbed end-to-end flow for `--method`, PACKAGING-007), and
-    `install-suite-shadow.test.sh` (PACKAGING-008), and
+    `install-suite-shadow.test.sh` (PACKAGING-008),
+    `install-suite-api-limit.test.sh` (PACKAGING-023), and
     `invite-serve.test.sh` (INVITE-SERVE-001, INVITE-SERVE-002, stub `tetron`
     on PATH). They run the shipped
     script, extract its functions at run time, and never touch the host. The
