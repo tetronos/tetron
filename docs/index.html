@@ -349,7 +349,7 @@ virtual-machine test runs.</pre></div>
   <p class="lede">Every addon is a separate, opt-in program that talks to the same local daemon, so the core stays small. The suite installer picks sensible defaults and installs any of them with one flag.</p>
   <h3 class="grp">Control it</h3>
   <div class="grid">
-    <div class="win"><div class="bar"><i></i><i></i><i></i>browser</div><div class="body"><h3>Web dashboard<span class="tag">default</span></h3><p>Status, create, join and leave, invites and the full admin surface, in a browser. It also has an Add-ons panel to start the rest.</p><a class="more" href="https://github.com/tetronos/tetron-webui">tetron-webui</a></div></div>
+    <div class="win"><div class="bar"><i></i><i></i><i></i>browser</div><div class="body"><h3>Web dashboard<span class="tag">opt-in</span></h3><p>Status, create, join and leave, invites and the full admin surface, in a browser. It also has an Add-ons panel to start the rest.</p><a class="more" href="https://github.com/tetronos/tetron-webui">tetron-webui</a></div></div>
     <div class="win"><div class="bar"><i></i><i></i><i></i>terminal</div><div class="body"><h3>Terminal dashboard<span class="tag">default</span></h3><p>A keyboard and mouse TUI over ssh or the local console. Live peers, direct or relay path and why, rtt and throughput charts, invites with a QR code, and one key to ssh to a peer.</p><a class="more" href="https://github.com/tetronos/tetron-tui">tetron-tui</a></div></div>
     <div class="win"><div class="bar"><i></i><i></i><i></i>tray</div><div class="body"><h3>Tray client<span class="tag">default with a display</span></h3><p>Glanceable status and per-network on/off in your menu bar or system tray, with a shortcut into the other dashboards.</p><a class="more" href="https://github.com/tetronos/tetron-systray">tetron-systray</a></div></div>
     <div class="win"><div class="bar"><i></i><i></i><i></i>android</div><div class="body"><h3>Android app<span class="tag">pre-release</span></h3><p>Join your networks from your phone. Download the debug build and sideload it.</p><a class="more" href="https://github.com/tetronos/tetron/releases?q=tetron-mobile-android&amp;expanded=true">Download the .apk</a></div></div>
@@ -382,6 +382,9 @@ virtual-machine test runs.</pre></div>
   <h2>Try it now.</h2>
   <div class="install" style="margin-top:1rem"><span class="p">$</span><code>curl -fsSL https://tetronos.github.io/tetron/install.sh | bash</code></div>
   <p class="inspect" style="margin-left:0;text-align:left">Read before you run: <a href="https://raw.githubusercontent.com/tetronos/tetron/main/contrib/install-tetron-suite.sh">install-tetron-suite.sh</a></p>
+  <p class="inspect" style="margin-left:0;text-align:left">Inviting someone? Send them one line that installs and joins (Linux and macOS). Mint the invite with <code>tetron invite NETWORK create --expires 24h</code> and put it in place of INVITE.</p>
+  <div class="install alt" style="margin-left:0"><code>curl -fsSL https://tetronos.github.io/tetron/install.sh | bash -s -- --join INVITE</code><button class="copy">copy</button></div>
+  <p class="inspect" style="margin-left:0;text-align:left">To upgrade later, run the install line again.</p>
   <p class="inspect" style="margin-left:0;text-align:left">Optional, installs nothing: list every option first</p>
   <div class="install alt" style="margin-left:0"><code>curl -fsSL https://tetronos.github.io/tetron/install.sh <span class="tail">| bash -s -- <b>--help</b></span></code><button class="copy">copy</button></div>
   <p class="apk" style="margin-top:1rem"><a class="btn" href="https://github.com/tetronos/tetron/releases?q=tetron-mobile-android&amp;expanded=true">Download for Android (.apk)</a><span>Debug build, pre-release.</span></p>
