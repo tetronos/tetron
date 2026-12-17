@@ -6,13 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Changed
-
-- The default install is now tetron, tetron-tui and the tray icon. The web dashboard is offered when you answer no to the defaults. Answering yes asks nothing more; upgrade by running the same command again.
+## [0.16.3] - 2026-12-16
 
 ### Added
 
 - `install.sh | bash -s -- --join INVITE` installs tetron and joins the network in one command.
+- One-line uninstall for Linux and macOS (`curl -fsSL https://tetronos.github.io/tetron/uninstall.sh | bash`, or `install-tetron-suite.sh --uninstall`) and for Windows (`irm https://tetronos.github.io/tetron/uninstall.ps1 | iex`). The node identity is kept unless you choose to delete it.
+
+### Changed
+
+- The default install is now tetron, tetron-tui and the tray icon. The web dashboard is offered when you answer no to the defaults. Answering yes asks nothing more; upgrade by running the same command again.
 
 ### Fixed
 
@@ -20,10 +23,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Joining a network no longer fails with "stream finished early (0 bytes read)" after an earlier attempt that the coordinator accepted but the joiner never completed.
 - One unresponsive peer no longer stalls a join or makes `tetron kick` hang.
 - On macOS, `sudo tetron uninstall` now names the folder that really holds the node identity, not one in your home folder.
-
-### Added
-
-- One-line uninstall for Linux and macOS (`curl -fsSL https://tetronos.github.io/tetron/uninstall.sh | bash`, or `install-tetron-suite.sh --uninstall`) and for Windows (`irm https://tetronos.github.io/tetron/uninstall.ps1 | iex`). The node identity is kept unless you choose to delete it.
 
 
 ## [0.16.2] - 2026-12-14
