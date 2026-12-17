@@ -70,6 +70,12 @@ Install suite.
 curl -fsSL https://tetronos.github.io/tetron/install.sh | bash
 ```
 
+Or install and join in one line (Linux and macOS), with the invite in place of `INVITE`, and skip the next step:
+
+```bash
+curl -fsSL https://tetronos.github.io/tetron/install.sh | bash -s -- --join INVITE
+```
+
 ##### Join the network
 
 <img title="" src="docs/images/webui3.png" alt="Join" width="270">
