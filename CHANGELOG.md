@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The default install is now tetron, tetron-tui and the tray icon. The web dashboard is offered when you answer no to the defaults. Answering yes asks nothing more; upgrade by running the same command again.
+
+### Added
+
+- `install.sh | bash -s -- --join INVITE` installs tetron and joins the network in one command.
+
 ### Fixed
 
 - The installer no longer skips everything when GitHub's hourly request limit is reached (error 403).

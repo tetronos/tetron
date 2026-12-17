@@ -54,16 +54,12 @@ check "tty, explicit n declines"                            1 core 1 1 "n"
 check "tty, explicit N declines"                            1 core 1 1 "N"
 check "tty, explicit y accepts"                             0 core 1 1 "y"
 echo
-echo "core fresh install -- unchanged, never gated:"
-check "no tty, proceeds" 0 core 0 0 ""
-check "tty, Enter accepts" 0 core 0 1 ""
-check "tty, n declines" 1 core 0 1 "n"
-echo
-echo "addons -- unchanged, [Y/n]:"
-check "webui upgrade, tty, Enter accepts" 0 webui 1 1 ""
-check "webui upgrade, tty, n declines"    1 webui 1 1 "n"
-check "webui upgrade, no tty, proceeds"   0 webui 1 0 ""
-check "hosts upgrade, tty, Enter accepts" 0 hosts 1 1 ""
+echo "everything else was already chosen, so it is not asked again (PACKAGING-024):"
+check "core fresh install, no tty" 0 core 0 0 ""
+check "core fresh install, tty, not asked even with n waiting" 0 core 0 1 "n"
+check "systray fresh install, tty, not asked" 0 systray 0 1 "n"
+check "webui upgrade, tty, not asked" 0 webui 1 1 "n"
+check "hosts upgrade, no tty" 0 hosts 1 0 ""
 
 echo
 printf 'passed %d, failed %d\n' "$pass" "$fail"

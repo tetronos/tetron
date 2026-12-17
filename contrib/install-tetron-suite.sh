@@ -79,10 +79,13 @@
 # Choosing components:
 #   With no --install-* or --core-only option, the script chooses:
 #     - At a terminal, it shows a default set and asks "Use defaults? [Y/n]".
-#       The default is core and tui, plus webui and systray when a graphical
-#       display is found (always on macOS). Answering "n" asks about each
-#       add-on in turn; hosts, sync-receiver, messageboard and backup default
-#       to "no" unless they are already installed.
+#       The default is core and tui, plus systray when a graphical display is
+#       found (always on macOS). Yes installs them with no further questions.
+#       "n" asks about each add-on in turn; webui, hosts, sync-receiver,
+#       messageboard and backup default to "no" unless already installed.
+#     - To upgrade, run the same command again. The one question left is
+#       before upgrading core, which briefly disconnects this host.
+#     - With --join it does not ask which parts to install.
 #     - With no terminal (cron, CI, a container started without -t), it
 #       installs core and tui without asking.
 #   Questions are read from the terminal (/dev/tty), so they work when the
@@ -90,6 +93,15 @@
 #   (which networks to sync, whether to schedule runs) the same way.
 #
 # Options:
+#   --join INVITE            after installing, join the network the invite is
+#                            for. Installs the default set without asking; if
+#                            tetron is already installed it just upgrades and
+#                            joins. An administrator can send the whole line:
+#                              curl -fsSL https://tetronos.github.io/tetron/install.sh | bash -s -- --join INVITE
+#                            The invite works once. It stays in shell history,
+#                            so mint it with a short life (--expires 24h).
+#   --hostname NAME          with --join: this computer's name on the network
+#                            (default: its own host name).
 #   --check                  show installed and latest versions; change
 #                            nothing. Exits 1 if an up-to-date component's
 #                            service is not running.
@@ -206,6 +218,11 @@ INSTALL_ALL=0
 SELECTION_FLAG_GIVEN=0
 METHOD=auto
 EXPECT_METHOD=0
+EXPECT_JOIN=0
+EXPECT_HOSTNAME=0
+JOIN_GIVEN=0
+JOIN_CODE=""
+JOIN_HOSTNAME=""
 UNINSTALL=0
 PURGE=0
 ASSUME_YES=0
@@ -217,7 +234,21 @@ for arg in "$@"; do
 		EXPECT_METHOD=0
 		continue
 	fi
+	if [ "$EXPECT_JOIN" -eq 1 ]; then
+		JOIN_CODE="$arg"
+		EXPECT_JOIN=0
+		continue
+	fi
+	if [ "$EXPECT_HOSTNAME" -eq 1 ]; then
+		JOIN_HOSTNAME="$arg"
+		EXPECT_HOSTNAME=0
+		continue
+	fi
 	case "$arg" in
+	--join) EXPECT_JOIN=1; JOIN_GIVEN=1 ;;
+	--join=*) JOIN_CODE="${arg#--join=}"; JOIN_GIVEN=1 ;;
+	--hostname) EXPECT_HOSTNAME=1 ;;
+	--hostname=*) JOIN_HOSTNAME="${arg#--hostname=}" ;;
 	--method) EXPECT_METHOD=1 ;;
 	--method=*) METHOD="${arg#--method=}" ;;
 	--check) CHECK_ONLY=1 ;;
@@ -246,6 +277,21 @@ for arg in "$@"; do
 done
 
 [ "$EXPECT_METHOD" -eq 1 ] && fatal "--method needs a value (auto, binary or deb)"
+[ "$EXPECT_HOSTNAME" -eq 1 ] && fatal "--hostname needs a name"
+if [ "$JOIN_GIVEN" -eq 1 ]; then
+	# Chat apps and documents wrap a code in quotes or backticks, and copying
+	# adds spaces. None of those can be part of an invite (PACKAGING-025).
+	# The curly quotes are meant literally.
+	# shellcheck disable=SC1111
+	JOIN_CODE="$(printf '%s' "$JOIN_CODE" | sed "s/[[:space:]\`'\"<>]//g; s/‘//g; s/’//g; s/“//g; s/”//g")"
+	# Checked before anything is installed: an invite is letters and digits.
+	case "$JOIN_CODE" in
+	"" | *[!A-Za-z0-9]*) fatal "--join needs the invite code exactly as you received it" ;;
+	esac
+	[ "$((UNINSTALL + CHECK_ONLY + NO_CORE))" -eq 0 ] || fatal "--join cannot be combined with --uninstall, --check or --no-core"
+elif [ -n "$JOIN_HOSTNAME" ]; then
+	fatal "--hostname only applies to --join"
+fi
 case "$METHOD" in
 auto | binary | deb) ;;
 *) fatal "--method must be auto, binary or deb (got: $METHOD)" ;;
@@ -489,21 +535,25 @@ elif [ "$SELECTION_FLAG_GIVEN" -eq 1 ]; then
 elif [ "$CHECK_ONLY" -eq 1 ]; then
 	# --check reports on the default set without asking.
 	COMPONENTS=(core tui)
-	host_has_display && COMPONENTS=(core webui tui systray)
+	host_has_display && COMPONENTS=(core tui systray)
+elif [ "$JOIN_GIVEN" -eq 1 ]; then
+	# An invite means "set this computer up": the default set, no questions.
+	COMPONENTS=(core tui)
+	host_has_display && COMPONENTS=(core tui systray)
 elif ! have_tty; then
 	# No terminal to ask at: install core and tui.
 	COMPONENTS=(core tui)
 	log_info "no controlling terminal detected -- defaulting to core + tui (pass --install-webui/--install-systray/--install-hosts/--install-sync-receiver/--install-messageboard/--install-backup/--install-all, or run this script with a terminal attached, to include more addons)"
 else
 	if host_has_display; then
-		DEFAULT_COMPONENTS=(core webui tui systray)
+		DEFAULT_COMPONENTS=(core tui systray)
 		log_info "display detected"
 	else
 		# tui runs in a terminal, so it is a default even without a display.
 		DEFAULT_COMPONENTS=(core tui)
 		log_info "no display detected (headless)"
 	fi
-	log_info "default install: ${DEFAULT_COMPONENTS[*]}"
+	log_info "this installs: tetron (core), tetron-tui$(host_has_display && echo ", tray icon (systray)")"
 	reply=""
 	read -r -p "Use defaults? [Y/n] " reply < /dev/tty
 	if [ -z "$reply" ] || [[ "$reply" =~ ^[Yy]$ ]]; then
@@ -521,7 +571,7 @@ else
 			fi
 		}
 		webui_default=0; systray_default=0
-		host_has_display && { webui_default=1; systray_default=1; }
+		host_has_display && systray_default=1
 		tui_default=1
 		# An add-on that is already installed defaults to "yes": this is an
 		# upgrade.
@@ -817,19 +867,14 @@ verify_checksum() {
 	fi
 }
 
-# Asks before installing or upgrading a component. Enter means yes; "n" skips
-# it. Without a terminal it proceeds. Upgrading core has its own question that
-# states the cost: the daemon restarts and peers disconnect briefly.
+# The one question asked per component: before upgrading core, which costs
+# something the user did not choose by picking components, a short disconnect.
+# Everything else was already chosen, so it is not asked again (PACKAGING-024).
 # $1 = component, $2 = 1 for an upgrade, 0 for a new install.
 confirm_sudo_install() {
 	local comp="$1" is_upgrade="$2" reply
-	if [ "$is_upgrade" -eq 0 ] || [ "$comp" != "core" ]; then
-		have_tty || return 0
-		read -r -p "$([ "$is_upgrade" -eq 1 ] && echo Upgrade || echo Install) $comp now? This needs sudo. [Y/n] " reply < /dev/tty
-		[[ "$reply" =~ ^[Nn]$ ]] && return 1
-		return 0
-	fi
-	# Upgrading core. --no-core skips this entirely.
+	{ [ "$is_upgrade" -eq 1 ] && [ "$comp" = "core" ]; } || return 0
+	# --no-core skips this entirely.
 	if ! have_tty; then
 		log_warn "$comp: upgrading without a terminal to confirm at -- every peer on this host drops briefly while the daemon restarts (pass --no-core to skip core)"
 		return 0
@@ -1532,6 +1577,28 @@ fi
 if [ -n "$failed" ]; then
 	log_error "failed:$failed"
 	any_failed=1
+fi
+
+# --join (PACKAGING-025). The invite goes in on standard input, so it is not in
+# the process list. A failed add-on does not stop the join; a failed core does.
+join_network() {
+	local bin
+	bin="$(component_dest core)"
+	if [ ! -x "$bin" ] || in_list core "$failed"; then
+		log_error "not joined: tetron is not installed and running -- fix the error above and run the same command again"
+		return 1
+	fi
+	set -- join -
+	[ -n "$JOIN_HOSTNAME" ] && set -- "$@" --hostname "$JOIN_HOSTNAME"
+	log_info "joining the network..."
+	printf '%s\n' "$JOIN_CODE" | $SUDO "$bin" "$@" || {
+		log_error "not joined. tetron stays installed: ask for a new invite and run the command again with it"
+		return 1
+	}
+	log_pass "joined"
+}
+if [ "$JOIN_GIVEN" -eq 1 ]; then
+	join_network || any_failed=1
 fi
 
 exit "$any_failed"

@@ -635,6 +635,32 @@ class SuiteWithoutGitHubApi(Requirement):
     req_id = "PACKAGING-023"
 
 
+class SuiteDefaultInstall(Requirement):
+    """REQUIREMENT-ID: PACKAGING-024
+
+    The default set is core and tui, plus systray with a display; not webui,
+    which runs a server most users do not need. Answering yes to "Use
+    defaults?" installs it with no further question. The only per-component
+    question left is before upgrading core. Installed add-ons are still
+    upgraded, and answering no offers webui with default no.
+    """
+    req_id = "PACKAGING-024"
+
+
+class SuiteInstallAndJoin(Requirement):
+    """REQUIREMENT-ID: PACKAGING-025
+
+    `--join INVITE [--hostname NAME]` installs the default set (PACKAGING-024)
+    without asking which parts, then runs `tetron join -` with the invite on
+    standard input. Surrounding spaces, quotes and backticks are removed, and
+    anything else that is not a letter or digit stops the script before it
+    installs. A failed join leaves tetron installed, says to get a new invite,
+    and exits 1. Refused with --uninstall, --check or --no-core. Needs
+    PACKAGING-024.
+    """
+    req_id = "PACKAGING-025"
+
+
 class ReleaseLatestAfterAssets(Requirement):
     """REQUIREMENT-ID: RELEASE-LATEST-001
 

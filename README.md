@@ -41,6 +41,12 @@ curl -fsSL https://tetronos.github.io/tetron/install.sh | bash
 
 Each release also has `tetron_<version>-1_amd64.deb` and `tetron_<version>-1_arm64.deb`. Download one from the [releases page](https://github.com/tetronos/tetron/releases), then `sudo apt install ./tetron_<version>-1_amd64.deb` and `sudo tetron install` to enable and start the service. The suite installer can do this for you with `--method deb`, which also converts a raw install in one step (it moves the old `/etc` unit to `/var/backups/tetron/` and removes the raw copy), and by default it uses the `.deb` for a new install and for an upgrade when a package already owns the binary; `--method binary` switches a packaged install back to the raw binary. Removing or purging the package keeps `/etc/tetron` (the node identity and settings) and `/var/log/tetron`; to delete them run `sudo rm -rf /etc/tetron /var/log/tetron && sudo groupdel tetron`. Use one method per machine: a raw copy in `/usr/local/bin` comes first on `PATH` and hides the packaged one, which the suite installer reports.
 
+The pictures below use the web dashboard, which is optional. To include it:
+
+```bash
+curl -fsSL https://tetronos.github.io/tetron/install.sh | bash -s -- --install-webui --install-tui --install-systray
+```
+
 ##### Then use the webui, opens from systray.
 
 <img title="" src="docs/images/systray1.png" alt="systray" width="166">
@@ -108,7 +114,7 @@ sudo install tetron-systray /usr/local/bin/tetron-systray
 tetron-systray install
 ```
 
-To install or upgrade tetron and its add-ons in one step instead of running the steps above by hand, run [`contrib/install-tetron-suite.sh`](contrib/install-tetron-suite.sh) as in the TL;DR above. It compares each component with its latest GitHub release, verifies each download against the SHA-256 checksum published with it, installs to `/usr/local/bin`, and registers each component's service. At a terminal it offers a default set (core and `tetron-tui`, plus `tetron-webui` and `tetron-systray` when a display is present) and lets you choose add-ons; with no terminal it installs core and `tetron-tui`. Anything already installed is upgraded with the rest. Upgrading core restarts the daemon, which briefly disconnects the host from its peers. `--check` reports versions without changing anything. The script documents itself at the top of the file. To see every option without installing anything:
+To install or upgrade tetron and its add-ons in one step instead of running the steps above by hand, run [`contrib/install-tetron-suite.sh`](contrib/install-tetron-suite.sh) as in the TL;DR above. It compares each component with its latest GitHub release, verifies each download against the SHA-256 checksum published with it, installs to `/usr/local/bin`, and registers each component's service. At a terminal it offers a default set (core and `tetron-tui`, plus `tetron-systray` when a display is present) and lets you choose other add-ons, such as the web dashboard, if you answer no; with no terminal it installs core and `tetron-tui`. Anything already installed is upgraded with the rest. Upgrading core restarts the daemon, which briefly disconnects the host from its peers. `--check` reports versions without changing anything. The script documents itself at the top of the file. To invite someone, send one line that installs and joins (mint the invite with `tetron invite <net> create --expires 24h`): `curl -fsSL https://tetronos.github.io/tetron/install.sh | bash -s -- --join INVITE`. To upgrade, run the install command again. To see every option without installing anything:
 
 ```bash
 curl -fsSL https://tetronos.github.io/tetron/install.sh | bash -s -- --help
