@@ -161,7 +161,13 @@ A built-in 2-second cooldown prevents spamming this into back-to-back resolves.
 
 ## 4. Join a network
 
-On the joining machine (already running `sudo tetron install`), use the invite key:
+On a Linux or macOS machine without tetron, one line installs it and joins (add `--hostname NAME` to choose its name):
+
+```bash
+curl -fsSL https://tetronos.github.io/tetron/install.sh | bash -s -- --join INVITE
+```
+
+On a machine already running tetron (`sudo tetron install`), use the invite key:
 
 ```bash
 tetron join t3tnR1vY3R... --hostname bob
