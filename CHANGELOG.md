@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- `tetron status` no longer shows every offline peer as gone since the coordinator's last restart. A failed connection attempt at startup was recorded as if the peer had just been seen. Ages already recorded this way stay until the peer is next online.
+
 ## [0.16.3] - 2026-12-16
 
 ### Added
