@@ -1018,6 +1018,41 @@ class PeerAddressCacheEviction(Requirement):
     req_id = "CACHE-002"
 
 
+class LastSeenDisplayOnly(Requirement):
+    """REQUIREMENT-ID: LASTSEEN-DISPLAY-ONLY-001
+
+    `Member::last_seen` records when a coordinator last observed a peer. It
+    is a status-display value only; no reconnect, dial or membership decision
+    reads it.
+
+    **Defect.** `spawn_peer_cleanup` (`coordinator.rs`) stamped
+    `last_seen = now` for every disconnect event that was not a leave. That
+    included the synthetic events (`conn_stable_id: None`) that
+    `seed_coordinator_reconnect` sends when a startup dial to a member fails.
+    Every coordinator restart therefore marked every absent member as seen
+    just now, and `tetron status` showed the daemon's uptime as the offline
+    age of all of them. The forged stamps were also published in the signed
+    roster, so every other member showed them too.
+
+    **Behavior.** The stamp is written only when `conn_stable_id` is `Some`,
+    that is, when a real connection was observed to drop. A synthetic event
+    leaves the roster entry unchanged and causes no roster publish or
+    `MemberSync` broadcast, since nothing changed. The redial task is still
+    started for it (CONVERGE-012), and a leave still prunes the member.
+
+    A forged stamp already in a roster can not be told from a real one. It
+    stays until the peer is next seen.
+
+    **Shape:** a pure `roster_change_on_disconnect` (`select.rs`,
+    unit-tested) decides between prune, stamp and no change.
+
+    **Order:** lands before LASTSEEN-LOCAL-001, whose newest-wins merge would
+    otherwise always pick the forged stamp.
+    """
+
+    req_id = "LASTSEEN-DISPLAY-ONLY-001"
+
+
 class InviteInBlob(Requirement):
     """REQUIREMENT-ID: BLOB-001
 

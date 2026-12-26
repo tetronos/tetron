@@ -74,8 +74,8 @@ pub(crate) fn spawn_peer_cleanup(
                             // CONVERGE-007: never roster authority on its own, since
                             // prune_departed_peers sends it from any node's possibly
                             // transiently stale view, not just a real kick) stamps
-                            // the member's `last_seen` so the ephemeral pruner can
-                            // age it out. Both republish the signed blob and
+                            // the member's `last_seen` for `tetron status`, if a
+                            // real connection dropped. Both republish the signed blob and
                             // broadcast a MemberSync so co-coordinators converge.
                             // Only the coordinator is authoritative, so members pass
                             // `coordinator = None` and do neither.
@@ -89,15 +89,27 @@ pub(crate) fn spawn_peer_cleanup(
                                 super::diagnostics::clear_status_cache(&c.ctx.status_cache);
                                 let member_id = ev.endpoint_id;
                                 let mut changed = false;
-                                {
-                                    let mut st = c.state.write().unwrap();
-                                    if ev.reason.prunes_member() {
-                                        st.members.remove(&member_id);
-                                        changed = true;
-                                    } else if let Some(m) = st.members.get_mut(&member_id) {
-                                        m.last_seen = Some(crate::membership::now_secs());
+                                // LASTSEEN-DISPLAY-ONLY-001: a synthetic
+                                // event (a failed startup dial) changes
+                                // nothing here; it only starts the redial
+                                // task below.
+                                match roster_change_on_disconnect(
+                                    ev.reason.prunes_member(),
+                                    ev.conn_stable_id.is_some(),
+                                ) {
+                                    RosterChange::Prune => {
+                                        c.state.write().unwrap().members.remove(&member_id);
                                         changed = true;
                                     }
+                                    RosterChange::StampLastSeen => {
+                                        if let Some(m) =
+                                            c.state.write().unwrap().members.get_mut(&member_id)
+                                        {
+                                            m.last_seen = Some(crate::membership::now_secs());
+                                            changed = true;
+                                        }
+                                    }
+                                    RosterChange::Unchanged => {}
                                 }
                                 if changed {
                                     update_snapshot_and_publish(&c.state, &c.blob_store, &c.dht_notify).await;

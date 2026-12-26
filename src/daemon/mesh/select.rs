@@ -557,6 +557,36 @@ pub(crate) fn reconnect_decision(
     ReconnectDecision::Reconnect
 }
 
+/// What a disconnect event does to the coordinator's roster entry for the
+/// peer (LASTSEEN-DISPLAY-ONLY-001).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum RosterChange {
+    /// A deliberate `tetron leave`: remove the member.
+    Prune,
+    /// A real connection dropped: the peer was here until now.
+    StampLastSeen,
+    /// Nothing was observed, so the entry stays as it is.
+    Unchanged,
+}
+
+/// `prunes_member` is `CloseReason::prunes_member()`. `observed_connection`
+/// is whether a real connection dropped (`conn_stable_id.is_some()`). It is
+/// `false` for the synthetic events a failed startup dial sends only to start
+/// the redial task; a failed dial is no evidence that the peer was online, so
+/// stamping it would reset every absent peer's offline age on each restart.
+pub(crate) fn roster_change_on_disconnect(
+    prunes_member: bool,
+    observed_connection: bool,
+) -> RosterChange {
+    if prunes_member {
+        RosterChange::Prune
+    } else if observed_connection {
+        RosterChange::StampLastSeen
+    } else {
+        RosterChange::Unchanged
+    }
+}
+
 /// Outcome of the pre-attempt roster re-check in the per-peer dial task
 /// (CONVERGE-010, PURE-LOGIC-001). `reconnect_decision` above only runs when
 /// a new disconnect event arrives, which an offline peer never produces --
@@ -959,5 +989,33 @@ mod grant_publish_action_tests {
             grant_publish_action(5, h(1), Some((5, h(2)))),
             GrantPublish::Reconverge
         );
+    }
+}
+
+#[cfg(test)]
+mod roster_change_on_disconnect_tests {
+    use super::*;
+
+    // LASTSEEN-DISPLAY-ONLY-001: a failed startup dial must not mark an absent
+    // peer as seen just now.
+    #[test]
+    fn a_failed_dial_leaves_the_roster_entry_alone() {
+        assert_eq!(
+            roster_change_on_disconnect(false, false),
+            RosterChange::Unchanged
+        );
+    }
+
+    #[test]
+    fn a_dropped_connection_stamps_last_seen() {
+        assert_eq!(
+            roster_change_on_disconnect(false, true),
+            RosterChange::StampLastSeen
+        );
+    }
+
+    #[test]
+    fn a_deliberate_leave_prunes_the_member() {
+        assert_eq!(roster_change_on_disconnect(true, true), RosterChange::Prune);
     }
 }

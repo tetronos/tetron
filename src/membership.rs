@@ -39,7 +39,7 @@ pub use crate::identity::{IdentityProvider, IrohIdentityProvider};
 pub use crate::invite::{InviteEntry, ReusableKey};
 
 /// Current Unix time in whole seconds (0 if the clock predates the epoch).
-/// Shared clock source for `Member::last_seen` stamping and the ephemeral pruner.
+/// Shared clock source for `Member::last_seen` stamping.
 pub fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -60,10 +60,10 @@ pub struct Member {
     /// collides with an already-assigned address.
     #[serde(default)]
     pub collision_index: u32,
-    /// Unix seconds this peer was last observed going offline. `None` = never
-    /// observed offline, so the ephemeral pruner never evicts it. Stamped on
-    /// disconnect and seeded at admit; part of the hashed blob so it replicates
-    /// to co-coordinators and survives a coordinator restart.
+    /// Unix seconds a coordinator last observed this peer, for display in
+    /// `tetron status` only (LASTSEEN-DISPLAY-ONLY-001). Stamped at admit and
+    /// when a real connection drops, never for a failed dial. `None` = never
+    /// stamped. Part of the hashed blob, so it replicates to every member.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_seen: Option<u64>,
     /// This peer's Veilid `NodeId` (string form, `veilid_core::NodeId`'s
