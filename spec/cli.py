@@ -1500,3 +1500,24 @@ class ResumeNamesNetworksStillConnecting(Requirement):
     """
 
     req_id = "RESUME-PENDING-001"
+
+
+class InviteCreateKeyOnly(Requirement):
+    """REQUIREMENT-ID: INVITE-KEY-ONLY-001
+
+    `tetron invite <network> create --key-only` (`-q`) prints the invite key
+    and a newline, nothing else, so `> invite.txt` gives a file that
+    `tetron join --invite-file` reads and `$(...)` gives the bare key.
+
+    The default output stays as it is, also when it is redirected, so scripts
+    that read it keep working. The flag and the global `--json` exclude each
+    other; the command refuses the pair before it creates an invite. Errors still go to stderr with exit
+    code 1, so a failed command leaves the file empty.
+
+    **Shape:** a pure `invite_created_text(key, id, expires_at, key_only)`,
+    unit-tested, renders both forms.
+
+    **Order:** independent of every other requirement.
+    """
+
+    req_id = "INVITE-KEY-ONLY-001"

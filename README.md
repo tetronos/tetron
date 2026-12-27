@@ -189,6 +189,7 @@ Networks are **invite-only**: the only way in is an invite key, single-use by de
 tetron invite mynet create                  # default: single-use, expires in 7 days
 tetron invite mynet create --expires 24h    # shorter expiry
 tetron invite mynet create --expires never  # never expires
+tetron invite mynet create -q > invite.txt  # just the key, for tetron join --invite-file
 tetron invite mynet list                    # see outstanding invites (--json for scripting)
 tetron invite mynet revoke <invite-id>      # revoke before it's used
 ```

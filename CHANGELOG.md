@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `tetron invite <network> create --key-only` (`-q`) prints just the invite key, so `> invite.txt` gives a file that `tetron join --invite-file` can read.
+
 ### Security
 
 - An invite that one coordinator revoked, or that was already used, no longer works on another coordinator. Before, each coordinator kept the invite list it had at startup, and could even publish a revoked invite again as valid. Other coordinators now follow at their next update, within about a minute.
