@@ -180,6 +180,7 @@ impl MeshManager {
                 cancel.clone(),
                 self.left_tx.clone(),
                 poller_notify.clone(),
+                Some(dht_notify.clone()),
             ));
         }
 
@@ -328,6 +329,7 @@ impl MeshManager {
             subnet,
             reusable_keys: BTreeMap::new(),
             invites: BTreeMap::new(),
+            invite_ledger: Default::default(),
             nuke_proposals: BTreeMap::new(),
             nuke_consensus_threshold,
         })
@@ -1251,6 +1253,7 @@ impl MeshManager {
                 subnet: crate::membership::resolve_subnet(data.subnet),
                 reusable_keys: data.reusable_keys.clone(),
                 invites: data.invites.clone(),
+                invite_ledger: Default::default(),
                 nuke_proposals: data.nuke_proposals.clone(),
                 nuke_consensus_threshold: data.nuke_consensus_threshold,
             };
@@ -1575,6 +1578,7 @@ impl MeshManager {
                 cancel.clone(),
                 self.left_tx.clone(),
                 poller_notify.clone(),
+                None,
             ));
         }
 

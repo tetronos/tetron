@@ -196,10 +196,9 @@ impl CoordinatorAcceptState {
     /// concurrent joins on this coordinator cannot both redeem one secret; if the
     /// join is then denied, the invite is restored.
     ///
-    /// **Cross-coordinator replay (known limitation):** `reconverge` does not copy
-    /// `invites` between coordinators, so a second coordinator that still holds the
-    /// entry can accept the same secret until it restarts. This is not closed by
-    /// INVITE-ATOMIC-001; a reject cache or invite reconvergence is a follow-up.
+    /// **Cross-coordinator window:** another coordinator that still holds the
+    /// entry can accept the same secret until its next poll adopts the record
+    /// without it (INVITE-CONVERGE-001).
     #[allow(clippy::too_many_arguments)]
     async fn redeem_invite_and_admit(
         &self,
@@ -215,8 +214,9 @@ impl CoordinatorAcceptState {
         // in one write-locked step (no await inside), so two joins presenting
         // the same single-use secret cannot both pass.
         let consumed = {
-            let mut s = self.state.write().unwrap();
-            let c = crate::membership::consume_invite(&mut s.invites, &secret, now_secs());
+            let mut guard = self.state.write().unwrap();
+            let s = &mut *guard;
+            let c = s.invite_ledger.consume(&mut s.invites, &secret, now_secs());
             if c.is_some() {
                 s.bump_generation_and_refresh();
             }
@@ -246,13 +246,11 @@ impl CoordinatorAcceptState {
                 // The join was denied (hostname or IP collision): the holder
                 // keeps the invite until it is used or expires.
                 let restored = {
-                    let mut s = self.state.write().unwrap();
-                    let r = crate::membership::restore_invite(
-                        &mut s.invites,
-                        &secret,
-                        entry,
-                        now_secs(),
-                    );
+                    let mut guard = self.state.write().unwrap();
+                    let s = &mut *guard;
+                    let r = s
+                        .invite_ledger
+                        .restore(&mut s.invites, &secret, entry, now_secs());
                     if r {
                         s.bump_generation_and_refresh();
                     }

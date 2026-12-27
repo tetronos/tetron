@@ -460,6 +460,7 @@ async fn build_member_state(
         subnet,
         reusable_keys,
         invites,
+        invite_ledger: Default::default(),
         nuke_proposals,
         nuke_consensus_threshold,
     };
@@ -825,6 +826,7 @@ fn spawn_reconverge_worker(
                 &alpn_w,
                 my_ip_w,
                 &left_tx,
+                &None,
             )
             .await;
         }

@@ -89,7 +89,7 @@ pub(crate) fn spawn_network_publisher(
     let net_pubkey = net_secret_key.public();
     tokio::spawn(async move {
         loop {
-            let (generation, hash) = {
+            let (generation, hash, new_invites) = {
                 let s = state.read().unwrap();
                 let hash = s
                     .snapshot
@@ -108,7 +108,7 @@ pub(crate) fn spawn_network_publisher(
                             s.nuke_consensus_threshold,
                         )
                     });
-                (s.generation, hash)
+                (s.generation, hash, s.invite_ledger.unpublished())
             };
             if dht_read_before_write(&client, net_pubkey, generation, hash).await {
                 let seed_peers = crate::dht::seed_peer_list(
@@ -129,6 +129,12 @@ pub(crate) fn spawn_network_publisher(
                 .await
                 {
                     Ok(()) => {
+                        // INVITE-CONVERGE-001: the record carries these now.
+                        state
+                            .write()
+                            .unwrap()
+                            .invite_ledger
+                            .mark_published(&new_invites);
                         tracing::info!(peers = seed_peers.len(), "published network record");
                     }
                     Err(e) => tracing::warn!(error = %e, "failed to publish network record"),
@@ -166,7 +172,7 @@ pub(crate) fn spawn_lazy_publisher(
     tokio::spawn(async move {
         let mut last_published: Option<blake3::Hash> = None;
         loop {
-            let (generation, hash) = {
+            let (generation, hash, new_invites) = {
                 let s = state.read().unwrap();
                 let hash = s
                     .snapshot
@@ -185,7 +191,7 @@ pub(crate) fn spawn_lazy_publisher(
                             s.nuke_consensus_threshold,
                         )
                     });
-                (s.generation, hash)
+                (s.generation, hash, s.invite_ledger.unpublished())
             };
             // Only attempt publish if the hash changed since our last publish
             // AND the read-before-write guard passes (CONVERGE-005).
@@ -209,6 +215,12 @@ pub(crate) fn spawn_lazy_publisher(
                 .await
                 {
                     Ok(()) => {
+                        // INVITE-CONVERGE-001: the record carries these now.
+                        state
+                            .write()
+                            .unwrap()
+                            .invite_ledger
+                            .mark_published(&new_invites);
                         tracing::info!(
                             network = %network_name,
                             "lazy publisher: published network record"
@@ -250,7 +262,7 @@ impl MeshManager {
     /// Store the current group snapshot as a blob and re-publish the pkarr record
     /// so members reconcile the new membership (used after `tetron accept`).
     pub(crate) async fn store_and_publish_group(&self, network: &str) {
-        let (hash, generation, net_key, snap_bytes) = {
+        let (hash, generation, net_key, snap_bytes, new_invites) = {
             let Some(handle) = self.networks.get(network) else {
                 return;
             };
@@ -260,6 +272,7 @@ impl MeshManager {
                 s.generation,
                 s.network_secret_key.clone(),
                 s.snapshot.as_ref().map(|x| x.msgpack_bytes.clone()),
+                s.invite_ledger.unpublished(),
             )
         };
         if let Some(bytes) = snap_bytes
@@ -283,6 +296,10 @@ impl MeshManager {
                 dht::publish_network(&client, &key, &hash, generation, &seed_peers).await
             {
                 tracing::warn!(error = %e, "failed to publish network record after accept");
+            } else if let Some(handle) = self.networks.get(network) {
+                // INVITE-CONVERGE-001: the record carries these now.
+                let mut s = handle.state.write().unwrap();
+                s.invite_ledger.mark_published(&new_invites);
             }
         }
     }
