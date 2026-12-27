@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.4] - 2026-12-26
+
 ### Added
 
 - `tetron invite <network> create --key-only` (`-q`) prints just the invite key, so `> invite.txt` gives a file that `tetron join --invite-file` can read.
