@@ -292,6 +292,9 @@ pub(crate) enum InviteAction {
         /// Expiry duration (e.g. "24h", "7d", "30m"). Defaults to 7 days. Pass "0" or "never" for no expiry.
         #[arg(long)]
         expires: Option<String>,
+        /// Print only the invite key, for a file or a script
+        #[arg(short = 'q', long)]
+        key_only: bool,
     },
     /// List outstanding invites
     #[command(visible_alias = "ls")]

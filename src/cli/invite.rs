@@ -2,10 +2,28 @@
 
 use crate::*;
 
+/// What `tetron invite <network> create` prints. With `key_only` it is the bare
+/// key, so the output can be saved to a file as it is (INVITE-KEY-ONLY-001).
+fn invite_created_text(key: &str, id: &str, expires_at: Option<u64>, key_only: bool) -> String {
+    if key_only {
+        return format!("{key}\n");
+    }
+    let expiry = expires_at
+        .map(|ts| format!("  expires  unix:{ts}"))
+        .unwrap_or_default();
+    format!("\n  invite key  {key}\n  invite id   {id}{expiry}\n\n  share: tetron join {key}\n")
+}
+
 /// Dispatch the `tetron invite <network> <action>` command.
 pub(crate) async fn ipc_invite(network: &str, action: InviteAction) -> Result<()> {
+    let key_only = matches!(action, InviteAction::Create { key_only: true, .. });
+    // `--json` is global, and clap does not see a conflict when it comes before
+    // the subcommand, so check here, before an invite is created.
+    if key_only && json_enabled() {
+        anyhow::bail!("--key-only and --json exclude each other; use one of them");
+    }
     let req = match action {
-        InviteAction::Create { expires } => ipc::IpcMessage::InviteCreate {
+        InviteAction::Create { expires, .. } => ipc::IpcMessage::InviteCreate {
             network: network.to_string(),
             expires,
         },
@@ -32,14 +50,10 @@ pub(crate) async fn ipc_invite(network: &str, action: InviteAction) -> Result<()
                     "expires_at": expires_at,
                 }));
             } else {
-                let expiry = expires_at
-                    .map(|ts| format!("  expires  unix:{ts}"))
-                    .unwrap_or_default();
-                println!();
-                println!("  invite key  {invite_key}");
-                println!("  invite id   {invite_id}{expiry}");
-                println!();
-                println!("  share: tetron join {invite_key}");
+                print!(
+                    "{}",
+                    invite_created_text(&invite_key, &invite_id, expires_at, key_only)
+                );
             }
         }
         ipc::IpcMessage::InviteListResponse { invites } => {
@@ -85,4 +99,29 @@ pub(crate) async fn ipc_invite(network: &str, action: InviteAction) -> Result<()
         other => eprintln!("Unexpected response: {:?}", other),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // INVITE-KEY-ONLY-001: exactly what `tetron join --invite-file` accepts.
+    #[test]
+    fn key_only_output_is_the_bare_key() {
+        let out = invite_created_text("KEY", "id", Some(5), true);
+        assert_eq!(out, "KEY\n");
+        assert_eq!(
+            crate::invite::read_invite(out.as_bytes(), "file").unwrap(),
+            "KEY"
+        );
+    }
+
+    #[test]
+    fn default_output_is_unchanged() {
+        assert_eq!(
+            invite_created_text("KEY", "id", Some(5), false),
+            "\n  invite key  KEY\n  invite id   id  expires  unix:5\n\n  share: tetron join KEY\n"
+        );
+        assert!(!invite_created_text("KEY", "id", None, false).contains("expires"));
+    }
 }
