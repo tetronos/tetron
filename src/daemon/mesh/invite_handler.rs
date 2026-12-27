@@ -61,7 +61,8 @@ impl MeshManager {
                 };
             };
             let mut s = handle.state.write().unwrap();
-            s.invites.insert(key, entry);
+            s.invites.insert(key.clone(), entry);
+            s.invite_ledger.minted(key);
             s.bump_generation_and_refresh();
             s.snapshot.as_ref().map(|snap| snap.msgpack_bytes.clone())
         };

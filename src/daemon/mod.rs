@@ -398,6 +398,8 @@ pub(crate) struct NetworkState {
     /// validates redemptions against. Entries are removed on successful
     /// redemption (the blob is republished without the used invite).
     invites: BTreeMap<String, crate::membership::InviteEntry>,
+    /// What this node itself did to `invites` (INVITE-CONVERGE-001).
+    invite_ledger: crate::invite_ledger::InviteLedger,
     /// Pending nuke proposals carried in the signed blob (NUKE-CONSENSUS),
     /// keyed by proposer identity string. Synced from every freshly verified
     /// blob purely for visibility (`tetron status` surfaces pending proposals);
@@ -437,6 +439,21 @@ impl NetworkState {
             .filter(|m| m.identity != except)
             .filter_map(|m| m.hostname.clone())
             .collect()
+    }
+
+    /// INVITE-CONVERGE-001: take over the join credentials of a freshly
+    /// verified record. A key holder keeps its own unpublished changes on top.
+    /// Returns whether the result differs from the record, in which case the
+    /// caller must publish it.
+    fn adopt_invites(&mut self, data: &crate::membership::GroupBlob) -> bool {
+        self.reusable_keys = data.reusable_keys.clone();
+        self.invites = if self.network_secret_key.is_some() {
+            self.invite_ledger
+                .merge(&self.invites, &data.invites, crate::membership::now_secs())
+        } else {
+            data.invites.clone()
+        };
+        self.invites != data.invites
     }
 
     /// Recompute the blob snapshot (hash + bytes) from the current fields as-is
@@ -1755,6 +1772,7 @@ mod accept_handler_tests {
             subnet: default_subnet(),
             reusable_keys: BTreeMap::new(),
             invites: BTreeMap::new(),
+            invite_ledger: Default::default(),
             nuke_proposals: BTreeMap::new(),
             nuke_consensus_threshold: crate::membership::default_nuke_consensus_threshold(),
         }))
@@ -2942,6 +2960,7 @@ mod headless_tests {
                     subnet: default_subnet(),
                     reusable_keys: BTreeMap::new(),
                     invites: BTreeMap::new(),
+                    invite_ledger: Default::default(),
                     nuke_proposals: BTreeMap::new(),
                     nuke_consensus_threshold: crate::membership::default_nuke_consensus_threshold(),
                 })),
@@ -3204,6 +3223,7 @@ mod headless_tests {
                         subnet: default_subnet(),
                         reusable_keys: BTreeMap::new(),
                         invites: BTreeMap::new(),
+                        invite_ledger: Default::default(),
                         nuke_proposals: BTreeMap::new(),
                         nuke_consensus_threshold:
                             crate::membership::default_nuke_consensus_threshold(),
@@ -3380,6 +3400,7 @@ mod headless_tests {
                     subnet: default_subnet(),
                     reusable_keys: BTreeMap::new(),
                     invites: BTreeMap::new(),
+                    invite_ledger: Default::default(),
                     nuke_proposals: BTreeMap::new(),
                     nuke_consensus_threshold: crate::membership::default_nuke_consensus_threshold(),
                 })),
@@ -3548,6 +3569,7 @@ mod headless_tests {
                     subnet: default_subnet(),
                     reusable_keys: BTreeMap::new(),
                     invites: BTreeMap::new(),
+                    invite_ledger: Default::default(),
                     nuke_proposals: BTreeMap::new(),
                     nuke_consensus_threshold: crate::membership::default_nuke_consensus_threshold(),
                 })),
@@ -3691,6 +3713,7 @@ mod headless_tests {
                     subnet: default_subnet(),
                     reusable_keys: BTreeMap::new(),
                     invites: BTreeMap::new(),
+                    invite_ledger: Default::default(),
                     nuke_proposals: BTreeMap::new(),
                     nuke_consensus_threshold: crate::membership::default_nuke_consensus_threshold(),
                 })),
@@ -3776,6 +3799,7 @@ mod headless_tests {
                     subnet: default_subnet(),
                     reusable_keys: BTreeMap::new(),
                     invites: BTreeMap::new(),
+                    invite_ledger: Default::default(),
                     nuke_proposals: BTreeMap::new(),
                     nuke_consensus_threshold: crate::membership::default_nuke_consensus_threshold(),
                 })),
@@ -4049,6 +4073,7 @@ mod join_repeat_and_broadcast_tests {
             subnet: default_subnet(),
             reusable_keys: BTreeMap::new(),
             invites: BTreeMap::new(),
+            invite_ledger: Default::default(),
             nuke_proposals: BTreeMap::new(),
             nuke_consensus_threshold: crate::membership::default_nuke_consensus_threshold(),
         }))

@@ -251,6 +251,7 @@ impl MeshManager {
             subnet,
             reusable_keys,
             invites,
+            invite_ledger: Default::default(),
             nuke_proposals,
             nuke_consensus_threshold,
         };

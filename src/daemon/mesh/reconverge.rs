@@ -201,6 +201,9 @@ pub(crate) async fn reconverge_and_apply(
     _alpn: &[u8],
     _my_ip: Ipv4Addr,
     left_tx: &mpsc::Sender<String>,
+    // Wakes the publisher after an invite merge. `None` on a node whose
+    // publisher polls (`spawn_lazy_publisher`) or that has none.
+    dht_notify: &Option<Arc<Notify>>,
 ) {
     let MeshCtx {
         peers,
@@ -282,7 +285,7 @@ pub(crate) async fn reconverge_and_apply(
     if let Err(e) = crate::membership::validate_no_duplicate_ips(&tiebroken) {
         tracing::warn!(network = %network_name, error = %e, "roster still has duplicate IPs after tiebreak; applying tiebroken version");
     }
-    let roster = {
+    let (roster, invites_changed) = {
         let mut s = state.write().unwrap();
         s.generation = data.generation;
         s.members = MemberList::from_members(tiebroken.clone());
@@ -291,9 +294,13 @@ pub(crate) async fn reconverge_and_apply(
         // reconverge-driven acts on this — the only place a nuke ever executes
         // is the synchronous `MeshManager::nuke_network` command handler.
         s.nuke_proposals = data.nuke_proposals.clone();
+        let invites_changed = s.adopt_invites(&data);
         s.refresh_snapshot();
-        s.roster()
+        (s.roster(), invites_changed)
     };
+    if invites_changed {
+        update_snapshot_and_publish(state, blob_store, dht_notify).await;
+    }
     // ROSTER-PERSIST-001: keep the saved fallback roster in step.
     persist_verified_roster(network_name, &tiebroken, &data.approved);
     reconcile_local_hostname(&roster, network_name, my_identity);
@@ -396,6 +403,8 @@ pub(crate) fn spawn_group_poller(
     token: CancellationToken,
     left_tx: mpsc::Sender<String>,
     notify: Arc<Notify>,
+    // Same meaning as in `reconverge_and_apply`.
+    dht_notify: Option<Arc<Notify>>,
 ) -> JoinHandle<()> {
     let MeshCtx {
         peers, blob_store, ..
@@ -525,14 +534,19 @@ pub(crate) fn spawn_group_poller(
             }
 
             // Update state from the freshly verified blob.
-            {
+            let invites_changed = {
                 let mut s = state.write().unwrap();
                 s.generation = data.generation;
                 s.members = MemberList::from_members(data.members.clone());
                 s.approved = ApprovedList::from_entries(data.approved.clone());
                 // NUKE-CONSENSUS: visibility only, same as reconverge_and_apply.
                 s.nuke_proposals = data.nuke_proposals.clone();
+                let invites_changed = s.adopt_invites(&data);
                 s.refresh_snapshot();
+                invites_changed
+            };
+            if invites_changed {
+                update_snapshot_and_publish(&state, &blob_store, &dht_notify).await;
             }
             // ROSTER-PERSIST-001: keep the saved fallback roster in step.
             persist_verified_roster(&network_name, &data.members, &data.approved);

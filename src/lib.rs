@@ -30,6 +30,7 @@ pub mod forward;
 pub mod hostname;
 pub mod identity;
 pub mod invite;
+pub mod invite_ledger;
 pub mod ipc;
 pub mod log_reload;
 pub mod logdir;

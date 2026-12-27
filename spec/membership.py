@@ -2317,19 +2317,15 @@ class InviteRedemptionAtomic(Requirement):
     `expires`, so a denied or dropped join does not cost the holder the
     invite. The restore bumps the generation and notifies the publisher like
     the consume does. An invite whose `expires` passed during admission is
-    not restored. An admin revoke that arrives while the entry is consumed
-    reports "no invite matching"; the restored entry is then live, which is
-    the same outcome as revoking a moment later.
+    not restored. A revoke that arrives while the entry is consumed is
+    covered by INVITE-REVOKE-PENDING-001.
 
     No `std` lock guard is held across an `await`: the consume and the
     restore are each synchronous write sections, and admission runs between
     them.
 
-    **Known limitation, not fixed here:** `reconverge` never copies
-    `invites` between coordinators (`reconverge.rs`), so a burned invite
-    stays redeemable on a second coordinator until that coordinator
-    restarts. The existing comment that gives this window as 30 to 60 seconds
-    understates it. Tracked as a separate item.
+    A second coordinator that still holds the entry is covered by
+    INVITE-CONVERGE-001.
 
     **Tests:** unit tests of `consume_invite` (second call returns `None`;
     revoked and expired are not consumed); a concurrency test in which many
@@ -2338,6 +2334,49 @@ class InviteRedemptionAtomic(Requirement):
     restored).
     """
     req_id = "INVITE-ATOMIC-001"
+
+
+class InvitesConvergeBetweenCoordinators(Requirement):
+    """REQUIREMENT-ID: INVITE-CONVERGE-001
+
+    An invite that one coordinator revoked or spent stops working on every
+    other coordinator, and an invite one coordinator made is known to all.
+
+    **Defect.** Both paths that adopt a newer signed record
+    (`reconverge_and_apply` and the group poller) copied members but not
+    `invites`. A coordinator kept the table it had at startup, so it accepted
+    an invite revoked or used elsewhere, and its next publish put that invite
+    back in the signed record as live. Its local hash also never matched the
+    signed one, so every poll applied the record again.
+
+    **Behavior.** Adopting a record also adopts `invites` and
+    `reusable_keys`. A node without the network key takes them as they are. A
+    key holder merges `invites`, because its own last change may not be
+    published yet (two coordinators can change the record at the same
+    generation, and one of them loses):
+    - an invite revoked here stays revoked;
+    - an invite spent here, or being redeemed here now, does not come back;
+    - an invite made or restored here that no signed record has carried yet
+      is kept;
+    - any other invite missing from the record was used elsewhere and is
+      dropped.
+
+    If the merge differs from the adopted record, the node bumps the
+    generation and publishes, so the correction reaches everyone.
+
+    **Limits.** What this node spent or made is remembered in memory until
+    the invite expires or the daemon stops. A second coordinator learns of a
+    revocation at its next poll (60 seconds by default), so until then it can
+    still accept the invite. A coordinator that can not reach the network
+    record does not learn of it at all.
+
+    **Shape:** `InviteLedger` (`src/invite_ledger.rs`), pure and unit-tested,
+    owned by `NetworkState`.
+
+    **Order:** independent; INVITE-ATOMIC-001 is already in place.
+    """
+
+    req_id = "INVITE-CONVERGE-001"
 
 
 # --------------------------------------------------------------------------

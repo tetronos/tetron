@@ -177,9 +177,11 @@ impl MeshManager {
     /// GRANT-PUBLISH-001: adopt the signed record's roster now (the same step
     /// the poller and the `MemberSync` worker run).
     async fn reconverge_now(&self, network: &str, net_pubkey: EndpointId) {
-        let (Some(ctx), Some(state)) = (
+        let (Some(ctx), Some((state, dht_notify))) = (
             self.mesh_ctx_for(network),
-            self.networks.get(network).map(|h| h.state.clone()),
+            self.networks
+                .get(network)
+                .map(|h| (h.state.clone(), h.dht_notify.clone())),
         ) else {
             return;
         };
@@ -193,6 +195,7 @@ impl MeshManager {
             &[],
             std::net::Ipv4Addr::UNSPECIFIED,
             &self.left_tx,
+            &dht_notify,
         )
         .await;
     }

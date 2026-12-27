@@ -444,11 +444,14 @@ async fn answer_member_join(
     invite_secret: Option<Vec<u8>>,
 ) {
     let (listed, spent) = {
-        let mut s = state.write().unwrap();
+        let mut guard = state.write().unwrap();
+        let s = &mut *guard;
         let listed = s.members.all().into_iter().any(|m| m.identity == remote_id);
         let spent = listed
             && invite_secret.is_some_and(|secret| {
-                crate::membership::consume_invite(&mut s.invites, &secret, now_secs()).is_some()
+                s.invite_ledger
+                    .consume(&mut s.invites, &secret, now_secs())
+                    .is_some()
             });
         (listed, spent)
     };
@@ -673,6 +676,7 @@ mod veilid_reconnect_tests {
             subnet: default_subnet(),
             reusable_keys: BTreeMap::new(),
             invites: BTreeMap::new(),
+            invite_ledger: Default::default(),
             nuke_proposals: BTreeMap::new(),
             nuke_consensus_threshold: crate::membership::default_nuke_consensus_threshold(),
         }))
