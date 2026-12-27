@@ -13,6 +13,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `tetron resume`, and `tetron install` or `restart` which use it, no longer answer "already active" while networks are still being restored. The reply now names the networks that are still connecting, or says that none has been joined.
 - `tetron status` no longer shows every offline peer as gone since the coordinator's last restart. A failed connection attempt at startup was recorded as if the peer had just been seen. Ages already recorded this way stay until the peer is next online.
 - The offline age in `tetron status` now also counts when this machine itself last had a connection to the peer, and keeps it across restarts. Before, a coordinator that restarted while a peer was connected could show a much older age.
 

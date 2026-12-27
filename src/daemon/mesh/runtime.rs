@@ -1210,10 +1210,19 @@ impl MeshManager {
             }
         }
 
+        // RESUME-PENDING-001: `targets` holds only the networks restored so
+        // far, so compare with the saved ones before claiming anything.
+        let unscoped_message = || {
+            let saved: Vec<String> = config::load()
+                .map(|c| c.networks.iter().map(|n| n.name.clone()).collect())
+                .unwrap_or_default();
+            resume_message(brought_up_any, &targets, &saved)
+        };
+
         if !brought_up_any {
             let message = match network {
                 Some(name) => format!("'{name}' already active"),
-                None => "already active".to_string(),
+                None => unscoped_message(),
             };
             return IpcMessage::Ok { message };
         }
@@ -1221,7 +1230,7 @@ impl MeshManager {
         tracing::info!(network = ?network, "data plane activated");
         let up_message = match network {
             Some(name) => format!("'{name}' active"),
-            None => "VPN active".to_string(),
+            None => unscoped_message(),
         };
         if warnings.is_empty() {
             IpcMessage::Ok {

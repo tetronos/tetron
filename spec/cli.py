@@ -1468,3 +1468,35 @@ class CliExitsQuietlyOnClosedPipe(Requirement):
     """
 
     req_id = "CLI-PIPE-001"
+
+
+class ResumeNamesNetworksStillConnecting(Requirement):
+    """REQUIREMENT-ID: RESUME-PENDING-001
+
+    `tetron resume` without `--network` tells the user which networks it did
+    not bring up.
+
+    **Defect.** The daemon answers requests as soon as it runs, while saved
+    networks are still being restored in the background. `tetron install`
+    and `tetron restart` send a resume at that moment. With no network
+    restored yet the daemon had nothing to bring up and answered "already
+    active".
+
+    **Behavior.** Resume does not wait: the daemon-wide active flag it sets
+    makes each network come up by itself once it is restored. The reply is
+    built from the networks that are loaded and those that are saved:
+    - a saved network that is not loaded yet is named as still connecting,
+      whether or not others were brought up;
+    - with no network loaded or saved, the reply says that no network has
+      been joined;
+    - "already active" is used only when every saved network is loaded and
+      was already up.
+
+    With `--network` nothing changes.
+
+    **Shape:** a pure `resume_message` (`daemon/mesh/select.rs`), unit-tested.
+
+    **Order:** independent of every other requirement.
+    """
+
+    req_id = "RESUME-PENDING-001"
