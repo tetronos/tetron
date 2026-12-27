@@ -557,6 +557,31 @@ pub(crate) fn reconnect_decision(
     ReconnectDecision::Reconnect
 }
 
+/// The reply to an unscoped `tetron resume` (RESUME-PENDING-001).
+/// `brought_up` is whether any network changed from standby to active.
+/// `loaded` and `saved` are the network names in memory and on disk: a saved
+/// one that is not loaded is still being restored, and comes up by itself.
+pub(crate) fn resume_message(brought_up: bool, loaded: &[String], saved: &[String]) -> String {
+    let mut pending: Vec<&str> = saved
+        .iter()
+        .filter(|n| !loaded.contains(n))
+        .map(String::as_str)
+        .collect();
+    pending.sort_unstable();
+    if !pending.is_empty() {
+        format!(
+            "VPN active; still connecting: {} (comes up by itself, see `tetron status`)",
+            pending.join(", ")
+        )
+    } else if loaded.is_empty() {
+        "VPN active, but no network has been joined yet".to_string()
+    } else if brought_up {
+        "VPN active".to_string()
+    } else {
+        "already active".to_string()
+    }
+}
+
 /// What a disconnect event does to the coordinator's roster entry for the
 /// peer (LASTSEEN-DISPLAY-ONLY-001).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1017,5 +1042,42 @@ mod roster_change_on_disconnect_tests {
     #[test]
     fn a_deliberate_leave_prunes_the_member() {
         assert_eq!(roster_change_on_disconnect(true, true), RosterChange::Prune);
+    }
+}
+
+#[cfg(test)]
+mod resume_message_tests {
+    use super::resume_message;
+
+    fn names(n: &[&str]) -> Vec<String> {
+        n.iter().map(|s| s.to_string()).collect()
+    }
+
+    // RESUME-PENDING-001: right after a restart nothing is restored yet.
+    #[test]
+    fn a_network_still_being_restored_is_named() {
+        let m = resume_message(false, &[], &names(&["b", "a"]));
+        assert!(m.contains("still connecting: a, b "), "{m}");
+        assert!(!m.contains("already active"), "{m}");
+    }
+
+    #[test]
+    fn a_partial_restore_names_only_the_missing_network() {
+        for brought_up in [true, false] {
+            let m = resume_message(brought_up, &names(&["a"]), &names(&["a", "b"]));
+            assert!(m.contains("still connecting: b "), "{m}");
+        }
+    }
+
+    #[test]
+    fn no_network_at_all_is_said_plainly() {
+        assert!(resume_message(false, &[], &[]).contains("no network has been joined"));
+    }
+
+    #[test]
+    fn a_complete_set_reads_as_before() {
+        let n = names(&["a"]);
+        assert_eq!(resume_message(true, &n, &n), "VPN active");
+        assert_eq!(resume_message(false, &n, &n), "already active");
     }
 }
