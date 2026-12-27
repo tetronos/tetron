@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.5] - 2026-12-27
+
 ### Fixed
 
 - Programs that embed tetron, such as the Android app, get the network socket and memory of a closed connection back. Before, each close with a peer connected kept one UDP socket and about 750 kB until the program ended. The desktop daemon was not affected.
