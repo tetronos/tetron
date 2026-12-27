@@ -543,6 +543,8 @@ pub fn spawn_peer_reader(
                             _ => CloseReason::Other,
                         };
                         tracing::warn!(peer = %peer_id.fmt_short(), ip = %peer_ip, error = %e, ?reason, "peer connection lost");
+                        // LASTSEEN-LOCAL-001: the peer was here until now.
+                        crate::peercache::touch(peer_id);
                         let _ = disconnect_tx
                             .send(DisconnectEvent {
                                 endpoint_id: peer_id,

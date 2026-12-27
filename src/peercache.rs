@@ -86,6 +86,24 @@ impl PeerAddrCache {
         self.inner.lock().unwrap().insert(id, (addrs, now));
     }
 
+    /// Mark `id` as seen now without changing its known addresses
+    /// (LASTSEEN-LOCAL-001). A peer not yet cached gets an entry with no
+    /// addresses, which `lookup` ignores.
+    fn touch(&self, id: EndpointId) {
+        let now = now_secs();
+        self.inner
+            .lock()
+            .unwrap()
+            .entry(id)
+            .and_modify(|(_, last_seen)| *last_seen = now)
+            .or_insert_with(|| (Vec::new(), now));
+    }
+
+    /// When this node last had a connection to `id`, in Unix seconds.
+    fn last_seen(&self, id: &EndpointId) -> Option<u64> {
+        self.inner.lock().unwrap().get(id).map(|(_, ts)| *ts)
+    }
+
     /// Drop entries older than `PRUNE_DAYS` (CACHE-002). Without this the
     /// in-memory map only ever grows: `update` has no eviction path, and
     /// the age filter in `new` only runs once, at daemon startup.
@@ -153,6 +171,20 @@ pub(crate) fn lookup(id: &EndpointId) -> Option<Vec<TransportAddr>> {
     CACHE.lock().unwrap().as_ref().and_then(|c| c.lookup(id))
 }
 
+/// Record that a connection to `id` was live until now (LASTSEEN-LOCAL-001).
+/// Called when a peer's connection drops. Does nothing before [`init`].
+pub(crate) fn touch(id: EndpointId) {
+    if let Some(cache) = CACHE.lock().unwrap().as_ref() {
+        cache.touch(id);
+    }
+}
+
+/// When this node last had a connection to `id`, on any network, in Unix
+/// seconds. `None` if it never did within the retention window.
+pub(crate) fn last_seen(id: &EndpointId) -> Option<u64> {
+    CACHE.lock().unwrap().as_ref().and_then(|c| c.last_seen(id))
+}
+
 /// Persist the current cache to disk. Called on graceful shutdown.
 pub fn save() {
     if let Some(cache) = CACHE.lock().unwrap().as_ref() {
@@ -168,6 +200,8 @@ pub fn update_from_connection(endpoint_id: EndpointId, conn: &Connection) {
     let paths = conn.paths();
     let addrs: Vec<TransportAddr> = paths.iter().map(|p| p.remote_addr().clone()).collect();
     if addrs.is_empty() {
+        // Live, but no path to record right now: keep the known addresses.
+        touch(endpoint_id);
         return;
     }
     if let Some(cache) = CACHE.lock().unwrap().as_ref() {
@@ -185,12 +219,20 @@ pub fn refresh_from_peers(peers: &PeerTable) {
 
 /// Spawn a background task that periodically refreshes the cache from live
 /// connections and saves to disk. The task runs until `token` is cancelled.
-pub fn spawn_periodic_save(token: tokio_util::sync::CancellationToken) {
+///
+/// `refresh` copies the live connections into the cache. The peer tables
+/// belong to the daemon, one per network, so the caller supplies it. Without
+/// it each save would write the state of daemon start again.
+pub fn spawn_periodic_save(
+    token: tokio_util::sync::CancellationToken,
+    refresh: impl Fn() + Send + 'static,
+) {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(SAVE_INTERVAL);
         loop {
             tokio::select! {
                 _ = interval.tick() => {
+                    refresh();
                     save();
                 }
                 _ = token.cancelled() => {
@@ -251,6 +293,55 @@ mod tests {
         let inner = cache.inner.lock().unwrap();
         assert!(!inner.contains_key(&stale_id));
         assert!(inner.contains_key(&fresh_id));
+    }
+
+    // LASTSEEN-LOCAL-001
+    #[test]
+    fn touch_updates_last_seen_and_keeps_addresses() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = PeerAddrCache::new(dir.path());
+        let old = now_secs() - 5 * 3600;
+        cache
+            .inner
+            .lock()
+            .unwrap()
+            .insert(test_id(1), (addr(), old));
+        assert_eq!(cache.last_seen(&test_id(1)), Some(old));
+
+        cache.touch(test_id(1));
+
+        assert!(cache.last_seen(&test_id(1)).unwrap() > old);
+        assert_eq!(cache.lookup(&test_id(1)), Some(addr()));
+    }
+
+    // LASTSEEN-LOCAL-001
+    #[test]
+    fn a_touched_unknown_peer_survives_a_restart_without_a_dial_address() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = PeerAddrCache::new(dir.path());
+        assert_eq!(cache.last_seen(&test_id(1)), None);
+        cache.touch(test_id(1));
+        cache.save();
+
+        let reloaded = PeerAddrCache::new(dir.path());
+        assert!(reloaded.last_seen(&test_id(1)).is_some());
+        assert_eq!(reloaded.lookup(&test_id(1)), None);
+    }
+
+    // LASTSEEN-LOCAL-001: without the refresh, each save rewrites the state of
+    // daemon start.
+    #[tokio::test]
+    async fn the_periodic_save_refreshes_first() {
+        let token = tokio_util::sync::CancellationToken::new();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        spawn_periodic_save(token.clone(), move || {
+            let _ = tx.send(());
+        });
+        tokio::time::timeout(Duration::from_secs(5), rx.recv())
+            .await
+            .expect("no refresh on the first tick")
+            .unwrap();
+        token.cancel();
     }
 
     #[test]

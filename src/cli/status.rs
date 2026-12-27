@@ -10,8 +10,8 @@ pub(crate) fn format_bytes(b: u64) -> String {
 
 /// Coarse human age for a duration in seconds (STATUS-006): minutes below an
 /// hour, hours below two days, days above. Deliberately coarse -- the value
-/// it renders (`Member::last_seen`) is a lower bound on recency (stamped
-/// only when an admin observes the disconnect), so precision would imply an
+/// it renders (`PeerStatus::last_seen`) is a lower bound on recency (only
+/// this node's and the coordinators' own sightings count), so precision would imply an
 /// accuracy the data does not have.
 pub(crate) fn format_age(secs: u64) -> String {
     const HOUR: u64 = 3600;
@@ -26,8 +26,8 @@ pub(crate) fn format_age(secs: u64) -> String {
 }
 
 /// The `via` cell for a peer with no live connection (STATUS-006):
-/// `offline <age>` when the roster carries a `last_seen` stamp, plain
-/// `offline` when it never got one (printing a fake age would be worse than
+/// `offline <age>` when a `last_seen` is known, plain
+/// `offline` when none is (printing a fake age would be worse than
 /// printing nothing). A stamp in the future (clock skew between admins)
 /// clamps to `0m` rather than underflowing.
 pub(crate) fn offline_cell(last_seen: Option<u64>, now: u64) -> String {

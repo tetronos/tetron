@@ -1053,6 +1053,41 @@ class LastSeenDisplayOnly(Requirement):
     req_id = "LASTSEEN-DISPLAY-ONLY-001"
 
 
+class LocalLastSeen(Requirement):
+    """REQUIREMENT-ID: LASTSEEN-LOCAL-001
+
+    Each node reports the offline age of a peer from its own observations as
+    well as from the roster.
+
+    **Defect.** The roster stamp is written only when a coordinator sees a
+    connection drop. A coordinator that stops while a peer is connected
+    writes none, so after a restart the age counted from an older event, at
+    worst the peer's admission. The peer address cache (CACHE-001) already
+    stores a per-peer `last_seen` on disk, but status never read it, and the
+    five-minute save wrote the map without refreshing it from live
+    connections, so it only changed at daemon start and shutdown.
+
+    **Behavior.**
+    - The periodic save refreshes the cache from every live connection first,
+      as CACHE-001 already describes.
+    - A real connection drop updates the peer's `last_seen` in the cache at
+      once and keeps its known addresses.
+    - `tetron status` reports the newer of the local and the roster value, in
+      the `via` cell and in `--json`. With neither, the cell stays a plain
+      `offline`.
+    - The local value never enters the roster and causes no publish.
+
+    **Limits.** The local value is per peer identity: it is the last time the
+    peer was connected on any shared network. A crash loses at most one save
+    interval. Entries older than 30 days are dropped (CACHE-002), after which
+    the roster stamp is used alone.
+
+    **Order:** after LASTSEEN-DISPLAY-ONLY-001.
+    """
+
+    req_id = "LASTSEEN-LOCAL-001"
+
+
 class InviteInBlob(Requirement):
     """REQUIREMENT-ID: BLOB-001
 
