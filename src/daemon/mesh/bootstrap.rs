@@ -199,7 +199,7 @@ async fn build_daemon(
             &app_config.discovery_dns,
             listen_port,
             path_preference.clone(),
-            overlay_ip_filter(networks.clone()),
+            overlay_ip_filter(&networks),
             app_config.key_exchange_policy(),
         )
         .await?;
@@ -1083,12 +1083,36 @@ mod tests {
 }
 
 /// SELFCAPTURE-ADVERTISE-001: iroh's local-IP exclusion filter, reading the
-/// live network map so joins/leaves need no extra hook.
+/// live network map so joins/leaves need no extra hook. The map is held weakly:
+/// its connections keep the endpoint alive, and the endpoint owns this filter
+/// (EMBED-CLOSE-FREES-001).
 fn overlay_ip_filter(
-    networks: Arc<DashMap<String, super::super::NetworkHandle>>,
+    networks: &Arc<DashMap<String, super::super::NetworkHandle>>,
 ) -> transport::LocalIpFilter {
+    let networks = Arc::downgrade(networks);
     Arc::new(move |ip| {
+        let Some(networks) = networks.upgrade() else {
+            return false;
+        };
         let nets: Vec<_> = networks.iter().map(|h| (h.my_ip, h.network_key)).collect();
         crate::selfcapture::is_own_overlay_ip(ip, nets.iter().map(|(v4, key)| (*v4, key)))
     })
+}
+
+#[cfg(test)]
+mod overlay_ip_filter_tests {
+    use super::*;
+
+    /// EMBED-CLOSE-FREES-001: the endpoint owns this filter, so a strong
+    /// reference to the network map would keep every connection alive.
+    #[test]
+    fn filter_does_not_keep_the_network_map_alive() {
+        let networks = Arc::new(DashMap::new());
+        let map = Arc::downgrade(&networks);
+        let filter = overlay_ip_filter(&networks);
+        assert!(!filter([10, 88, 0, 1].into()));
+        drop(networks);
+        assert!(map.upgrade().is_none(), "the filter kept the network map");
+        assert!(!filter([10, 88, 0, 1].into()));
+    }
 }

@@ -4151,3 +4151,30 @@ class EmbedderHandlesRemoval(Requirement):
     """
 
     req_id = "EMBED-REMOVED-001"
+
+
+class EmbedClosedManagerFreed(Requirement):
+    """REQUIREMENT-ID: EMBED-CLOSE-FREES-001
+
+    An embedder that closes a `MeshManager` and drops it gets the endpoint's
+    UDP socket and memory back, also when peers were connected.
+
+    The endpoint owns the SELFCAPTURE-ADVERTISE-001 filter, and the filter
+    held the daemon's network map. The map holds each network's peer table,
+    a peer table holds the live connections, and a connection keeps the
+    endpoint's socket. That is a reference cycle, so one connected peer was
+    enough to keep the socket and about 750 kB for the life of the process.
+
+    **Behavior:** the filter holds the network map weakly. Once the map is
+    gone the node has no overlay addresses, so the filter excludes nothing.
+
+    **Limits:** the desktop daemon exits after closing, so it was never
+    affected. Only embedders that build a second manager in the same
+    process were.
+
+    **Acceptance:** a unit test drops the map while the filter is alive and
+    checks that the map is freed and the filter then returns false.
+
+    **Order:** independent of every other requirement.
+    """
+    req_id = "EMBED-CLOSE-FREES-001"
