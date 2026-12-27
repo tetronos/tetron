@@ -449,9 +449,12 @@ async fn answer_member_join(
         let listed = s.members.all().into_iter().any(|m| m.identity == remote_id);
         let spent = listed
             && invite_secret.is_some_and(|secret| {
-                s.invite_ledger
+                let spent = s
+                    .invite_ledger
                     .consume(&mut s.invites, &secret, now_secs())
-                    .is_some()
+                    .is_some();
+                s.invite_ledger.admitted(&secret);
+                spent
             });
         (listed, spent)
     };

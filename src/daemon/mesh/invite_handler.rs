@@ -141,22 +141,27 @@ impl MeshManager {
             return e;
         }
 
-        let (dht_notify, snap_bytes) = {
+        let (dht_notify, snap_bytes, place) = {
             let Some(handle) = self.networks.get(network) else {
                 return IpcMessage::Error {
                     message: format!("network '{network}' not active"),
                 };
             };
-            let mut s = handle.state.write().unwrap();
-            if let Err(e) = crate::membership::revoke_invite(&mut s.invites, invite_id) {
-                return IpcMessage::Error {
-                    message: format!("{e:#}"),
-                };
-            }
+            let mut guard = handle.state.write().unwrap();
+            let s = &mut *guard;
+            let place = match s.invite_ledger.revoke(&mut s.invites, invite_id) {
+                Ok(place) => place,
+                Err(e) => {
+                    return IpcMessage::Error {
+                        message: format!("{e:#}"),
+                    };
+                }
+            };
             s.bump_generation_and_refresh();
             (
                 handle.dht_notify.clone(),
                 s.snapshot.as_ref().map(|snap| snap.msgpack_bytes.clone()),
+                place,
             )
         };
 
@@ -175,8 +180,16 @@ impl MeshManager {
             notify.notify_one();
         }
 
+        // INVITE-REVOKE-PENDING-001: that join may already be past the point of
+        // refusal, so say what to check.
+        let note = match place {
+            crate::invite_ledger::Revoked::InTable => "",
+            crate::invite_ledger::Revoked::DuringJoin => {
+                "; a join was using it at that moment, so check `tetron status` and kick the peer if it got in"
+            }
+        };
         IpcMessage::Ok {
-            message: format!("invite '{invite_id}' revoked"),
+            message: format!("invite '{invite_id}' revoked{note}"),
         }
     }
 }

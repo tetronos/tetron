@@ -2373,10 +2373,32 @@ class InvitesConvergeBetweenCoordinators(Requirement):
     **Shape:** `InviteLedger` (`src/invite_ledger.rs`), pure and unit-tested,
     owned by `NetworkState`.
 
-    **Order:** independent; INVITE-ATOMIC-001 is already in place.
+    **Order:** before INVITE-REVOKE-PENDING-001, which uses the ledger.
     """
 
     req_id = "INVITE-CONVERGE-001"
+
+
+class RevokeInviteDuringPendingJoin(Requirement):
+    """REQUIREMENT-ID: INVITE-REVOKE-PENDING-001
+
+    An invite can be revoked while a join that uses it is in progress.
+
+    **Defect.** INVITE-ATOMIC-001 takes the invite out of the table while the
+    join is decided and puts it back if the join is denied. A revoke in that
+    moment answered "no invite matching", and the invite then came back live.
+
+    **Behavior.** The ledger keeps an invite that is being redeemed. A revoke
+    finds it there by id or unambiguous prefix, across both places. If the
+    join is denied, the invite is put back as revoked. If the join succeeds,
+    the peer is a member and the invite is spent; the reply to the revoke
+    says that a join was in progress, so the administrator can check and
+    kick.
+
+    **Order:** after INVITE-CONVERGE-001.
+    """
+
+    req_id = "INVITE-REVOKE-PENDING-001"
 
 
 # --------------------------------------------------------------------------

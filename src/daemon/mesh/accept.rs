@@ -222,7 +222,7 @@ impl CoordinatorAcceptState {
             }
             c
         };
-        if let Some(entry) = consumed {
+        if consumed.is_some() {
             // Pulse the publisher so the updated blob is signed + published.
             if let Some(ref notify) = self.dht_notify {
                 notify.notify_one();
@@ -248,9 +248,7 @@ impl CoordinatorAcceptState {
                 let restored = {
                     let mut guard = self.state.write().unwrap();
                     let s = &mut *guard;
-                    let r = s
-                        .invite_ledger
-                        .restore(&mut s.invites, &secret, entry, now_secs());
+                    let r = s.invite_ledger.restore(&mut s.invites, &secret, now_secs());
                     if r {
                         s.bump_generation_and_refresh();
                     }
@@ -265,6 +263,11 @@ impl CoordinatorAcceptState {
                         "join denied; invite restored"
                     );
                 }
+            } else if self.state.write().unwrap().invite_ledger.admitted(&secret) {
+                tracing::warn!(
+                    peer = %remote_id.fmt_short(),
+                    "the invite was revoked while this join was completing; kick the peer if it should not be a member"
+                );
             }
             return;
         }
