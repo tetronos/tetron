@@ -974,16 +974,18 @@ unit_exec_path() {
 	systemctl show -p ExecStart --value "$1" 2>/dev/null | sed -n 's/.*path=\([^ ;]*\).*/\1/p' | head -1
 }
 
-# verify_runs_installed <comp> <dest>: true when what will run is <dest>: the
-# first copy on PATH and, for a system unit, the unit's ExecStart. Otherwise
-# names what runs instead, with its version, and fails (PACKAGING-010).
+# verify_runs_installed <comp> <dest>: false when the component's system unit
+# starts another copy than <dest> (PACKAGING-010). An older copy that comes
+# first on PATH is not a failure: the install worked. It is named, with its
+# version, and the component is added to $shadowed for the summary
+# (PACKAGING-026).
 verify_runs_installed() {
 	local comp="$1" dest="$2" found exec unit
 	hash -r
 	found="$(command -v "$(component_binary "$comp")" 2>/dev/null)"
 	if [ -n "$found" ] && [ "$(resolved "$found")" != "$(resolved "$dest")" ]; then
-		log_fail "$comp: $found comes first on PATH and runs instead of $dest (it is version $(installed_version "$found" | grep . || echo unknown)) -- remove it: rm '$found'"
-		return 1
+		log_warn "$comp: installed at $dest, but $found (version $(installed_version "$found" | grep . || echo unknown)) comes first on PATH and runs when you type its name -- remove it: rm '$found'"
+		shadowed="$shadowed $comp"
 	fi
 	if component_has_system_unit "$comp"; then
 		unit="$(component_unit "$comp")"
@@ -1366,6 +1368,8 @@ failed=""
 # Components you declined at a prompt. Listed in the closing summary so a
 # skip is never silent.
 skipped=""
+# Components installed fine, but hidden by an older copy earlier on PATH.
+shadowed=""
 for comp in "${COMPONENTS[@]}"; do
 	dest="$(component_dest "$comp")"
 
@@ -1576,6 +1580,13 @@ fi
 
 if [ -n "$failed" ]; then
 	log_error "failed:$failed"
+	any_failed=1
+fi
+
+# Installed and running, but typing the name starts an older copy
+# (PACKAGING-026).
+if [ -n "$shadowed" ]; then
+	log_warn "installed, but an older copy runs when you type the name:$shadowed (see the rm command above, then open a new terminal)"
 	any_failed=1
 fi
 

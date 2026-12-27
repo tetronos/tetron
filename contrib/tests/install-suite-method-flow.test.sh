@@ -258,7 +258,7 @@ hasnt "systemctl disable" "foreign unit not disabled"
 [ "$RC" -eq 1 ] && ok "exits 1" || bad "exit code $RC"
 case "$OUT" in *"[fail]"*"runs /opt/other/tetron"*) ok "names the binary the service runs" ;; *) bad "fail line missing: $OUT" ;; esac
 
-echo "PACKAGING-010: a copy first on PATH that is not the installed one is a failure:"
+echo "PACKAGING-026: an older copy first on PATH: installed, not failed, and named:"
 mkdir -p "$W/home/bin"
 printf '#!/bin/sh\necho "tetron 0.13.0 (home)"\n' > "$W/home/bin/tetron"; chmod +x "$W/home/bin/tetron"
 # Tag 9.9.9: whatever the host has in /usr/local/bin, it is never "up to date".
@@ -268,8 +268,11 @@ OUT="$(env HOME="$W/home" PATH="$W/stubs:$W/home/bin:$PATH" CMDLOG="$LOG" \
 	RELEASE_JSON="$W/release.json" bash "$SRC" --core-only 2>&1 </dev/null)"
 RC=$?
 [ "$RC" -eq 1 ] && ok "exits 1" || bad "exit code $RC: $OUT"
-case "$OUT" in *"[fail]"*"$W/home/bin/tetron comes first on PATH and runs instead of /usr/local/bin/tetron (it is version 0.13.0)"*) ok "names the copy that runs and its version" ;; *) bad "fail line missing: $OUT" ;; esac
-case "$OUT" in *"[pass]  core: version"*) bad "still reports a version pass" ;; *) ok "no version pass" ;; esac
+case "$OUT" in *"[warn]  core: installed at /usr/local/bin/tetron, but $W/home/bin/tetron (version 0.13.0) comes first on PATH"*"rm '$W/home/bin/tetron'"*) ok "names the copy that runs, its version and how to remove it" ;; *) bad "warning missing: $OUT" ;; esac
+case "$OUT" in *"[pass]  core: installed/upgraded successfully"*) ok "says that it was installed" ;; *) bad "no pass line: $OUT" ;; esac
+case "$OUT" in *"failed:"*) bad "listed as failed: $OUT" ;; *) ok "not listed as failed" ;; esac
+case "$OUT" in *"an older copy runs when you type the name: core "*) ok "named in the summary" ;; *) bad "summary missing: $OUT" ;; esac
+[ -e "$W/home/bin/tetron" ] && ok "the older copy is not removed" || bad "the older copy was removed"
 rm -rf "$W/home/bin"
 
 # --- PACKAGING-011 / PACKAGING-012 --------------------------------------------

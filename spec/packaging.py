@@ -321,11 +321,41 @@ class SuiteInstallerVerifiesWhatRuns(Requirement):
 
     If either check fails the component is reported with `[fail]`, naming
     the copy that runs instead and its version, and is listed in the failed
-    summary (exit 1). The version printed on success is the version of the
+    summary (exit 1). PACKAGING-026 changes this report for the `PATH`
+    check. The version printed on success is the version of the
     copy that runs. This replaces the warning-only `warn_if_shadowed` after
     an install.
     """
     req_id = "PACKAGING-010"
+
+
+class SuiteInstallerReportsShadowedAsInstalled(Requirement):
+    """REQUIREMENT-ID: PACKAGING-026
+
+    Amends PACKAGING-010. A component that was installed, and whose service
+    runs the new copy, is not reported as failed because an older copy comes
+    first on `PATH`.
+
+    **Defect.** With an old `~/.local/bin/tetron` on the host, the installer
+    put the new version in place, started its service, and ended with
+    `failed: core`. The user could only conclude that the install had failed.
+
+    **Behavior.**
+    - The component gets its `[pass]` lines and a `[warn]` that names the
+      older copy, its version and the `rm` command.
+    - It is not in the `failed:` list. After the other summaries, a line lists
+      every such component: installed, but an older copy runs when its name is
+      typed. The exit code stays 1, so a script still notices.
+    - `--join` continues, since it calls the installed binary by path.
+    - A service that runs another copy than the installed one is still a
+      failure.
+    - Nothing is removed without the existing question, whose default stays
+      "no" (PACKAGING-008).
+
+    **Order:** independent of every other requirement.
+    """
+
+    req_id = "PACKAGING-026"
 
 
 class SuiteInstallerConvertsRawInstallToPackage(Requirement):
