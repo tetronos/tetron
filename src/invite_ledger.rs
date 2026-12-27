@@ -11,6 +11,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use anyhow::{Result, bail};
+
 use crate::invite::InviteEntry;
 use crate::membership::{consume_invite, restore_invite};
 
@@ -28,6 +30,19 @@ pub struct InviteLedger {
     /// Only these may be missing from an adopted record without having been
     /// used by someone.
     unpublished: BTreeSet<String>,
+    /// Invites spent on a join that is still being decided
+    /// (INVITE-REVOKE-PENDING-001). They are out of the table, but may return.
+    pending: Invites,
+}
+
+/// Where [`InviteLedger::revoke`] found the invite.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Revoked {
+    /// In the table: it is revoked, and the table must be published.
+    InTable,
+    /// A join is using it right now. If that join is denied, the invite comes
+    /// back revoked; if it succeeds, the peer is a member.
+    DuringJoin,
 }
 
 impl InviteLedger {
@@ -49,7 +64,8 @@ impl InviteLedger {
         self.unpublished.retain(|h| !hashes.contains(h));
     }
 
-    /// Validate and spend an invite in one step ([`consume_invite`]).
+    /// Validate and spend an invite in one step ([`consume_invite`]). Once the
+    /// join is decided, call [`Self::admitted`] or [`Self::restore`].
     pub fn consume(
         &mut self,
         invites: &mut Invites,
@@ -59,23 +75,48 @@ impl InviteLedger {
         let entry = consume_invite(invites, secret, now)?;
         let hash = blake3::hash(secret).to_hex().to_string();
         self.unpublished.remove(&hash);
-        self.spent.insert(hash, entry.expires);
+        self.spent.insert(hash.clone(), entry.expires);
+        self.pending.insert(hash, entry.clone());
         Some(entry)
     }
 
-    /// The join that spent `entry` was denied: put the invite back
-    /// ([`restore_invite`]). Returns whether it was. It counts as new, because
+    /// The join that spent this invite succeeded. Returns `true` if the invite
+    /// was revoked in the meantime.
+    pub fn admitted(&mut self, secret: &[u8]) -> bool {
+        let hash = blake3::hash(secret).to_hex().to_string();
+        self.pending.remove(&hash).is_some_and(|e| e.revoked)
+    }
+
+    /// Revoke an invite by id or unambiguous prefix, whether it is in the
+    /// table or being used by a join at this moment.
+    pub fn revoke(&mut self, invites: &mut Invites, id: &str) -> Result<Revoked> {
+        let mut found: Vec<(&mut InviteEntry, Revoked)> = invites
+            .values_mut()
+            .map(|e| (e, Revoked::InTable))
+            .chain(self.pending.values_mut().map(|e| (e, Revoked::DuringJoin)))
+            .filter(|(e, _)| e.id.starts_with(id))
+            .collect();
+        match found.pop() {
+            None => bail!("no invite matching '{id}'"),
+            Some(_) if !found.is_empty() => bail!("ambiguous invite id '{id}'"),
+            Some((entry, place)) => {
+                entry.revoked = true;
+                Ok(place)
+            }
+        }
+    }
+
+    /// The join that spent this invite was denied: put the invite back
+    /// ([`restore_invite`]), as revoked if it was revoked in the meantime.
+    /// Returns whether it was put back. It counts as new, because
     /// the record without it may already be published.
-    pub fn restore(
-        &mut self,
-        invites: &mut Invites,
-        secret: &[u8],
-        entry: InviteEntry,
-        now: u64,
-    ) -> bool {
+    pub fn restore(&mut self, invites: &mut Invites, secret: &[u8], now: u64) -> bool {
+        let hash = blake3::hash(secret).to_hex().to_string();
+        let Some(entry) = self.pending.remove(&hash) else {
+            return false;
+        };
         let restored = restore_invite(invites, secret, entry, now);
         if restored {
-            let hash = blake3::hash(secret).to_hex().to_string();
             self.spent.remove(&hash);
             self.unpublished.insert(hash);
         }
@@ -111,7 +152,7 @@ impl InviteLedger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::membership::{revoke_invite, validate_invite};
+    use crate::membership::validate_invite;
 
     const NOW: u64 = 1_000;
 
@@ -129,8 +170,8 @@ mod tests {
     }
 
     fn revoke(invites: &mut Invites, secret: &[u8]) {
-        let id = InviteEntry::from_secret(secret, 1, 0).1.id;
-        revoke_invite(invites, &id).unwrap();
+        let hash = InviteEntry::from_secret(secret, 1, 0).0;
+        invites.get_mut(&hash).unwrap().revoked = true;
     }
 
     #[test]
@@ -217,8 +258,8 @@ mod tests {
     fn a_restored_invite_survives_a_record_without_it() {
         let mut ledger = InviteLedger::default();
         let mut local = table(&[b"a"]);
-        let entry = ledger.consume(&mut local, b"a", NOW).unwrap();
-        assert!(ledger.restore(&mut local, b"a", entry, NOW));
+        ledger.consume(&mut local, b"a", NOW).unwrap();
+        assert!(ledger.restore(&mut local, b"a", NOW));
         let merged = ledger.merge(&local, &Invites::new(), NOW);
         assert!(validate_invite(&merged, b"a", NOW).is_some());
     }
@@ -231,6 +272,56 @@ mod tests {
         ledger.consume(&mut local, b"a", 5).unwrap();
         ledger.merge(&local, &Invites::new(), 11);
         assert!(ledger.spent.is_empty());
+    }
+
+    // INVITE-REVOKE-PENDING-001
+    #[test]
+    fn a_revoke_during_a_join_that_is_denied_leaves_the_invite_revoked() {
+        let mut ledger = InviteLedger::default();
+        let mut invites = table(&[b"a"]);
+        let id = ledger.consume(&mut invites, b"a", NOW).unwrap().id;
+        assert_eq!(
+            ledger.revoke(&mut invites, &id).unwrap(),
+            Revoked::DuringJoin
+        );
+        assert!(ledger.restore(&mut invites, b"a", NOW));
+        assert_eq!(invites.len(), 1, "listed, as any revoked invite is");
+        assert!(validate_invite(&invites, b"a", NOW).is_none());
+        // The record that still has it live does not undo that.
+        let merged = ledger.merge(&invites, &table(&[b"a"]), NOW);
+        assert!(validate_invite(&merged, b"a", NOW).is_none());
+    }
+
+    // INVITE-REVOKE-PENDING-001
+    #[test]
+    fn a_revoke_during_a_join_that_succeeds_is_reported() {
+        let mut ledger = InviteLedger::default();
+        let mut invites = table(&[b"a", b"b"]);
+        let id = ledger.consume(&mut invites, b"a", NOW).unwrap().id;
+        ledger.consume(&mut invites, b"b", NOW).unwrap();
+        ledger.revoke(&mut invites, &id).unwrap();
+        assert!(ledger.admitted(b"a"));
+        assert!(!ledger.admitted(b"b"));
+        // Decided: there is nothing left to revoke or to put back.
+        assert!(ledger.revoke(&mut invites, &id).is_err());
+        assert!(!ledger.restore(&mut invites, b"a", NOW));
+    }
+
+    // INVITE-REVOKE-PENDING-001
+    #[test]
+    fn revoke_finds_table_entries_and_refuses_an_ambiguous_prefix() {
+        let mut ledger = InviteLedger::default();
+        let mut invites = table(&[b"a", b"b"]);
+        let id = InviteEntry::from_secret(b"a", 1, 0).1.id;
+        assert_eq!(
+            ledger.revoke(&mut invites, &id[..6]).unwrap(),
+            Revoked::InTable
+        );
+        assert!(validate_invite(&invites, b"a", NOW).is_none());
+        ledger.consume(&mut invites, b"b", NOW).unwrap();
+        // The empty prefix matches one in the table and one in use.
+        assert!(ledger.revoke(&mut invites, "").is_err());
+        assert!(ledger.revoke(&mut invites, "zz").is_err());
     }
 
     // Two coordinators change the table at the same time; whichever record

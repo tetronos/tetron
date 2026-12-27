@@ -9,6 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Security
 
 - An invite that one coordinator revoked, or that was already used, no longer works on another coordinator. Before, each coordinator kept the invite list it had at startup, and could even publish a revoked invite again as valid. Other coordinators now follow at their next update, within about a minute.
+- `tetron invite revoke` now works while someone is joining with that invite. Before, it answered "no invite matching", and the invite stayed valid if the join was then refused.
 
 ### Fixed
 

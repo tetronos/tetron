@@ -440,27 +440,6 @@ pub fn validate_reusable_key<'a>(
     Some(key)
 }
 
-/// Revoke an invite by id (exact match, or unambiguous prefix), setting its
-/// `revoked` flag. A revoked invite stays in the blob (so the revocation
-/// propagates) but admits no one.
-pub fn revoke_invite(invites: &mut BTreeMap<String, InviteEntry>, id: &str) -> Result<()> {
-    let matches: Vec<String> = invites
-        .iter()
-        .filter(|(_, k)| k.id == id || k.id.starts_with(id))
-        .map(|(hash, _)| hash.clone())
-        .collect();
-    let hash = match matches.as_slice() {
-        [] => bail!("no invite matching '{id}'"),
-        [h] => h.clone(),
-        _ => bail!("ambiguous invite id '{id}'"),
-    };
-    invites
-        .get_mut(&hash)
-        .expect("hash came from this map")
-        .revoked = true;
-    Ok(())
-}
-
 /// Validate a presented invite secret against an invite map. Returns the entry
 /// iff it is present, not revoked, and not expired (`now` is Unix seconds;
 /// `expires == 0` means permanent).
