@@ -17,6 +17,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- On Linux, the rule that keeps tetron's own traffic out of its tunnels now works. It was placed where the system never reached it, so a wrong address could loop back into the tunnel and slow down finding a direct path. A rule left by an older version is removed at start. Direct connections on the local network are not affected.
 - `tetron resume`, and `tetron install` or `restart` which use it, no longer answer "already active" while networks are still being restored. The reply now names the networks that are still connecting, or says that none has been joined.
 - `tetron status` no longer shows every offline peer as gone since the coordinator's last restart. A failed connection attempt at startup was recorded as if the peer had just been seen. Ages already recorded this way stay until the peer is next online.
 - The offline age in `tetron status` now also counts when this machine itself last had a connection to the peer, and keeps it across restarts. Before, a coordinator that restarted while a peer was connected could show a much older age.

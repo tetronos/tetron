@@ -1195,6 +1195,7 @@ impl MeshManager {
                     tracing::warn!(network = %handle.name, error = %e, "failed to route peer range into TUN");
                     warnings.push(format!("failed to route peer range into TUN: {e}"));
                 }
+                crate::selfcapture::shield(subnet);
 
                 // Loop our own addresses back through lo0 so self-traffic (e.g.
                 // pinging our own mesh IP) is answered locally instead of leaving
@@ -1296,6 +1297,7 @@ impl MeshManager {
                 if let Err(e) = tun::set_link_down(&tun_name) {
                     tracing::warn!(network = %handle.name, error = %e, "failed to bring TUN interface down");
                 }
+                crate::selfcapture::unshield(handle.state.read().unwrap().subnet);
             }
         }
 
@@ -1382,6 +1384,7 @@ impl MeshManager {
             {
                 tracing::warn!(network = name, tun = %tun_name, error = %e, "failed to delete TUN device");
             }
+            crate::selfcapture::unshield(handle.state.read().unwrap().subnet);
         }
 
         self.protocol_router

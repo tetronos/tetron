@@ -50,152 +50,137 @@ pub fn teardown() {
     imp::teardown_inner();
 }
 
+/// Keep tetron's own socket off `subnet`, the overlay range of a network whose
+/// TUN just came up (SELFCAPTURE-ROUTE-002). Does nothing when the mitigation
+/// is disabled; a failure is logged, never returned.
+pub fn shield(subnet: crate::membership::Subnet) {
+    if !crate::config::selfcapture_mitigation_enabled() {
+        return;
+    }
+    if let Err(e) = imp::shield_inner(subnet) {
+        tracing::warn!(error = %e, "could not keep tetron's own traffic off the overlay subnet; continuing");
+    }
+}
+
+/// Undo [`shield`] when the network goes on standby or is left.
+pub fn unshield(subnet: crate::membership::Subnet) {
+    imp::unshield_inner(subnet);
+}
+
 #[cfg(target_os = "linux")]
 mod imp {
     use std::process::Command;
 
     use anyhow::{Context, Result, bail};
 
-    /// Fixed, arbitrary, tetron-owned routing-table id for the shadow
-    /// default-route table. Distinct from the reserved local/main/default
-    /// tables (0/253/254/255) and chosen high enough to be very unlikely to
-    /// collide with another tool's own policy routing.
-    const SHADOW_TABLE: u32 = 52369;
-    /// FIB rule priority for the `ipproto udp sport` selector. Reused as the
-    /// lookup key for idempotency: at most one rule ever points at
-    /// `SHADOW_TABLE`, so finding "our" rule again after a restart or a
-    /// `listen-port` change never depends on remembering the old port.
-    const RULE_PRIORITY: u32 = 52369;
+    use crate::membership::Subnet;
+
+    /// Tetron's own routing table: one `unreachable` route per active overlay
+    /// subnet. Distinct from the reserved local/main/default tables
+    /// (255/254/253) and high enough to be unlikely to collide with another
+    /// tool. Nothing but tetron writes to it, so a rule that looks it up is
+    /// always one of ours.
+    const TABLE: &str = "52369";
 
     pub(super) fn apply_inner(listen_port: u16) -> Result<()> {
-        match current_rule_port()? {
-            Some(p) if p == listen_port => {
-                // Already correct. Still refresh the shadow default route
-                // below in case the real gateway changed since last boot.
-            }
-            Some(old_port) => {
-                remove_rule(old_port)?;
-                add_rule(listen_port)?;
-            }
-            None => add_rule(listen_port)?,
-        }
-        refresh_shadow_default_route()
-    }
-
-    pub(super) fn teardown_inner() {
-        if let Ok(Some(port)) = current_rule_port() {
-            let _ = remove_rule(port);
-        }
-        let _ = Command::new("ip")
-            .args(["route", "flush", "table", &SHADOW_TABLE.to_string()])
-            .status();
-    }
-
-    /// Returns the source port of the existing rule pointing at
-    /// `SHADOW_TABLE`, if any. There is never more than one -- this table id
-    /// is tetron's own.
-    fn current_rule_port() -> Result<Option<u16>> {
-        let out = Command::new("ip")
-            .args(["rule", "list"])
-            .output()
-            .context("run `ip rule list`")?;
-        anyhow::ensure!(out.status.success(), "`ip rule list` failed");
-        let text = String::from_utf8_lossy(&out.stdout);
-        let needle = format!("lookup {SHADOW_TABLE}");
-        for line in text.lines() {
-            if !line.contains(&needle) {
-                continue;
-            }
-            let port = line
-                .split("sport ")
-                .nth(1)
-                .and_then(|s| s.split_whitespace().next())
-                .and_then(|s| s.parse::<u16>().ok());
-            if port.is_some() {
-                return Ok(port);
-            }
-        }
-        Ok(None)
-    }
-
-    fn add_rule(port: u16) -> Result<()> {
+        // Start clean: a rule may be left from an earlier run with another
+        // port, or from a version that used another priority.
+        teardown_inner();
+        // Just before main, so that main's overlay route can not match first.
+        let priority = main_rule_priority(&rule_list()?).saturating_sub(1);
         run_ip(&[
             "rule",
             "add",
             "ipproto",
             "udp",
             "sport",
-            &port.to_string(),
+            &listen_port.to_string(),
             "table",
-            &SHADOW_TABLE.to_string(),
+            TABLE,
             "priority",
-            &RULE_PRIORITY.to_string(),
+            &priority.to_string(),
         ])
     }
 
-    fn remove_rule(port: u16) -> Result<()> {
-        run_ip(&[
-            "rule",
-            "del",
-            "ipproto",
-            "udp",
-            "sport",
-            &port.to_string(),
-            "table",
-            &SHADOW_TABLE.to_string(),
-            "priority",
-            &RULE_PRIORITY.to_string(),
-        ])
-    }
-
-    /// Mirrors the real default route into `SHADOW_TABLE` via `route
-    /// replace` (an idempotent upsert, unlike `route add`), so iroh's own
-    /// marked traffic still reaches the real internet-facing gateway instead
-    /// of falling through to nothing once the overlay routes are bypassed.
-    fn refresh_shadow_default_route() -> Result<()> {
-        let out = Command::new("ip")
-            .args(["route", "show", "default"])
-            .output()
-            .context("run `ip route show default`")?;
-        anyhow::ensure!(out.status.success(), "`ip route show default` failed");
-        let text = String::from_utf8_lossy(&out.stdout);
-        let first_line = text
-            .lines()
-            .next()
-            .context("no default route on this host")?;
-        let mut toks = first_line.split_whitespace();
-        let (mut gw, mut dev) = (None, None);
-        while let Some(t) = toks.next() {
-            match t {
-                "via" => gw = toks.next(),
-                "dev" => dev = toks.next(),
-                _ => {}
-            }
+    pub(super) fn teardown_inner() {
+        let count = rule_list().map(|l| own_rule_count(&l)).unwrap_or(0);
+        // Each `del` removes the first rule that matches.
+        for _ in 0..count {
+            let _ = run_ip(&["rule", "del", "table", TABLE]);
         }
-        let (gw, dev) = (
-            gw.context("default route has no gateway")?,
-            dev.context("default route has no device")?,
-        );
+        // Fails when the table does not exist, which is just as well.
+        let _ = Command::new("ip")
+            .args(["route", "flush", "table", TABLE])
+            .output();
+    }
+
+    pub(super) fn shield_inner((base, prefix): Subnet) -> Result<()> {
+        // `replace` instead of `add`: a repeated activation is fine.
         run_ip(&[
             "route",
             "replace",
-            "default",
-            "via",
-            gw,
-            "dev",
-            dev,
+            "unreachable",
+            &format!("{base}/{prefix}"),
             "table",
-            &SHADOW_TABLE.to_string(),
+            TABLE,
         ])
     }
 
+    pub(super) fn unshield_inner((base, prefix): Subnet) {
+        // Absent when the mitigation is off or the network was on standby.
+        let _ = Command::new("ip")
+            .args(["route", "del", "unreachable", &format!("{base}/{prefix}")])
+            .args(["table", TABLE])
+            .output();
+    }
+
+    fn rule_list() -> Result<String> {
+        let out = Command::new("ip")
+            .args(["rule", "list"])
+            .output()
+            .context("run `ip rule list`")?;
+        anyhow::ensure!(out.status.success(), "`ip rule list` failed");
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    /// The priority of the first rule that sends everything to the main table.
+    /// 32766 is the kernel's default, used if there is no such rule.
+    pub(super) fn main_rule_priority(rules: &str) -> u32 {
+        rules
+            .lines()
+            .filter_map(|line| line.split_once(':'))
+            // Exactly this: a rule with a selector or an option (for example
+            // `suppress_prefixlength`) does not cover all traffic.
+            .filter(|(_, rule)| rule.trim() == "from all lookup main")
+            .filter_map(|(priority, _)| priority.trim().parse().ok())
+            .min()
+            .unwrap_or(32766)
+    }
+
+    /// How many rules look up tetron's table, whatever their priority or port.
+    pub(super) fn own_rule_count(rules: &str) -> usize {
+        rules
+            .lines()
+            .filter(|line| {
+                let mut words = line.split_whitespace();
+                words.any(|w| w == "lookup") && words.next() == Some(TABLE)
+            })
+            .count()
+    }
+
     fn run_ip(args: &[&str]) -> Result<()> {
-        let status = Command::new("ip")
+        // `output`, not `status`: the error text belongs in our log.
+        let out = Command::new("ip")
             .args(args)
-            .status()
+            .output()
             .with_context(|| format!("run `ip {}`", args.join(" ")))?;
-        if !status.success() {
-            bail!("`ip {}` exited with {status}", args.join(" "));
+        if !out.status.success() {
+            bail!(
+                "`ip {}` exited with {}: {}",
+                args.join(" "),
+                out.status,
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
         }
         Ok(())
     }
@@ -255,6 +240,13 @@ mod imp {
             .status();
     }
 
+    // The anchor covers every destination, so there is nothing per network.
+    pub(super) fn shield_inner(_subnet: crate::membership::Subnet) -> Result<()> {
+        Ok(())
+    }
+
+    pub(super) fn unshield_inner(_subnet: crate::membership::Subnet) {}
+
     /// Parses `route -n get default`'s `gateway:`/`interface:` lines.
     fn default_route() -> Result<(String, String)> {
         let out = Command::new("route")
@@ -291,6 +283,12 @@ mod imp {
     }
 
     pub(super) fn teardown_inner() {}
+
+    pub(super) fn shield_inner(_subnet: crate::membership::Subnet) -> Result<()> {
+        Ok(())
+    }
+
+    pub(super) fn unshield_inner(_subnet: crate::membership::Subnet) {}
 }
 
 /// SELFCAPTURE-ADVERTISE-001: true when `ip` is this node's own overlay
@@ -345,6 +343,31 @@ mod tests {
             nets
         ));
         assert!(!is_own_overlay_ip("2001:db8::1".parse().unwrap(), nets));
+    }
+
+    // SELFCAPTURE-ROUTE-002: ahead of main, wherever main is.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn main_rule_priority_is_read_from_the_system() {
+        use super::imp::main_rule_priority;
+        let stock = "0:\tfrom all lookup local\n32766:\tfrom all lookup main\n32767:\tfrom all lookup default\n";
+        assert_eq!(main_rule_priority(stock), 32766);
+        let router = "0:\tfrom all lookup local\n32000:\tfrom all lookup main\n32766:\tfrom all lookup main\n";
+        assert_eq!(main_rule_priority(router), 32000);
+        // Rules that cover only part of the traffic do not count.
+        let vpn = "0:\tfrom all lookup local\n5210:\tfrom all fwmark 0x80000/0xff0000 lookup main\n32764:\tfrom all lookup main suppress_prefixlength 0\n32766:\tfrom all lookup main\n";
+        assert_eq!(main_rule_priority(vpn), 32766);
+        assert_eq!(main_rule_priority(""), 32766);
+    }
+
+    // SELFCAPTURE-ROUTE-002: a rule left by an older version is found too.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn own_rules_are_counted_at_any_priority() {
+        use super::imp::own_rule_count;
+        let rules = "0:\tfrom all lookup local\n5270:\tfrom all lookup 52\n32765:\tfrom all ipproto udp sport 43737 lookup 52369\n32766:\tfrom all lookup main\n52369:\tfrom all ipproto udp sport 43737 lookup 52369\n";
+        assert_eq!(own_rule_count(rules), 2);
+        assert_eq!(own_rule_count("1:\tfrom all lookup 523690\n"), 0);
     }
 
     #[test]

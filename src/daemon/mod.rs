@@ -1026,6 +1026,7 @@ impl MeshManager {
                     {
                         tracing::warn!(network, error = %e, "failed to route peer range into newly attached TUN");
                     }
+                    crate::selfcapture::shield(subnet);
                     if let Err(e) = tun::route_self_loopback(my_ip, my_ipv6).await {
                         tracing::warn!(network, error = %e, "failed to install loopback self-route");
                     }

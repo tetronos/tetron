@@ -1178,15 +1178,8 @@ class SelfCaptureRoutingMitigation(Requirement):
     gets a chance to be a problem if iroh's own packets never take the
     overlay-shadowed route to begin with.
 
-    - **Linux:** `ip rule add ipproto udp sport <port> table <T>` (a plain
-      FIB rule match, no `nftables`/fwmark needed -- confirmed live on this
-      dev machine that `ipproto`/`sport` selectors work directly), where
-      table `<T>` (a fixed, arbitrary, tetron-owned id, distinct from the
-      main/default/local tables and from whatever else a given system's own
-      policy routing already occupies) holds nothing but a mirror of the
-      real default route. Since table `<T>` never contains any overlay
-      subnet route, this works uniformly for however many networks are
-      joined without needing a per-network update.
+    - **Linux:** an `ip rule` for `ipproto udp sport <port>` that looks up a
+      table owned by tetron, as SELFCAPTURE-ROUTE-002 describes.
     - **macOS:** a `pf` sub-anchor (`route-to`) loaded under the stock
       `nat-anchor "com.apple/*"` every macOS install already ships --
       matching rayfish's own already-proven `pfctl` integration in its exit-
@@ -1200,11 +1193,8 @@ class SelfCaptureRoutingMitigation(Requirement):
     not survive a reboot; a fix living in `install` would silently stop
     working after the very first reboot with nothing pointing back at
     install as the cause. **Idempotent:** safe on every daemon start/restart
-    -- the Linux path checks the existing rule's port (if any) before
-    deciding whether to leave it, replace it (a reconfigured `listen-port`
-    since last run), or add it fresh, and always `route replace`s (not
-    `add`s) the shadow default route, tolerating a changed real gateway
-    across restarts. **Fail-open:** a missing tool or failed command logs a
+    -- the Linux path removes every rule of its own and adds the current one.
+    **Fail-open:** a missing tool or failed command logs a
     warning and the daemon starts normally regardless -- this is a
     best-effort mitigation, not a correctness requirement, so it must never
     block startup.
@@ -1230,6 +1220,52 @@ class SelfCaptureRoutingMitigation(Requirement):
     correctness gap.
     """
     req_id = "SELFCAPTURE-ROUTE-001"
+
+
+class SelfCaptureRuleTakesEffect(Requirement):
+    """REQUIREMENT-ID: SELFCAPTURE-ROUTE-002
+
+    The Linux part of SELFCAPTURE-ROUTE-001 has an effect, and only on
+    overlay destinations.
+
+    **Defect.** The rule had priority 52369. The kernel tries rules in
+    ascending order and the main table is at 32766, so the overlay route in
+    main always matched first and the rule was never reached. Moving it ahead
+    of main alone would do harm: its table held one default route, so every
+    direct connection to a peer on the local network would have gone to the
+    gateway.
+
+    **Behavior.**
+    - The rule sits one priority before the first unconditional `lookup main`
+      rule, read from the system at start (32000 instead of 32766 on some
+      routers). Policy rules placed earlier, such as those of another VPN,
+      still come first.
+    - The table holds one `unreachable` route per active network, for that
+      network's IPv4 subnet, and nothing else. A packet from tetron's own
+      socket to an overlay address fails at once, instead of looping back into
+      the tunnel. Any other destination finds no route there and continues to
+      the main table as usual.
+    - The route is added when a network's TUN comes up and removed on standby
+      and leave, so an address range that is no longer an overlay is not
+      blocked.
+    - At start, every rule that looks up tetron's table is removed, whatever
+      its priority, and the table is emptied. This also cleans up the rule of
+      an older version.
+    - `selfcapture-mitigation off` leaves neither rule nor routes.
+
+    **Limits.** IPv4 only, as before; SELFCAPTURE-ADVERTISE-001 covers both
+    families at the source. A VPN that sends a copy of the main table's
+    lookup ahead of ours (`wg-quick` with a full tunnel) can still match the
+    overlay route first.
+
+    **Shape:** pure parsers `main_rule_priority` and `own_rule_count` over
+    `ip rule list` output, unit-tested; a VM test asks the kernel which route
+    it selects.
+
+    **Order:** independent of every other requirement.
+    """
+
+    req_id = "SELFCAPTURE-ROUTE-002"
 
 
 class SelfCaptureNoOverlayCandidates(Requirement):
