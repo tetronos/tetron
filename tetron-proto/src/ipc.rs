@@ -392,11 +392,11 @@ pub struct PeerStatus {
     /// response still decodes (defaults to `false`, i.e. "member").
     #[serde(default)]
     pub is_coordinator: bool,
-    /// Unix seconds this peer was last observed by a network admin
-    /// (STATUS-006): stamped at admit and on observed disconnect, carried in
-    /// the signed roster blob. `None` = never stamped. A lower bound on
-    /// recency, not a liveness probe -- a peer that died while no admin was
-    /// online keeps its previous stamp. `#[serde(default)]` so an older
+    /// Unix seconds this peer was last seen (STATUS-006): the newer of the
+    /// signed roster's stamp (written by a coordinator at admit and on an
+    /// observed disconnect) and the answering node's own last contact
+    /// (LASTSEEN-LOCAL-001). `None` = neither is known. A lower bound on
+    /// recency, not a liveness probe. `#[serde(default)]` so an older
     /// daemon's response still decodes.
     #[serde(default)]
     pub last_seen: Option<u64>,

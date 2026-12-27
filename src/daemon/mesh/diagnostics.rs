@@ -276,10 +276,11 @@ impl MeshManager {
                     hostname: m.hostname.clone(),
                     connection,
                     is_coordinator: m.is_coordinator,
-                    // STATUS-006: roster-stamped, so an offline peer's age
-                    // ("zombie" spotting) survives daemon restarts and
-                    // replicates to every member via the signed blob.
-                    last_seen: m.last_seen,
+                    // STATUS-006, LASTSEEN-LOCAL-001: the newer of the
+                    // coordinator's stamp in the signed roster and this
+                    // node's own last contact. `None` sorts below any
+                    // `Some`, so one known value is enough.
+                    last_seen: m.last_seen.max(crate::peercache::last_seen(&m.identity)),
                 }
             })
             .collect();

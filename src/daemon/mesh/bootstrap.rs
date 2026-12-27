@@ -48,7 +48,10 @@ pub async fn run_daemon(token: CancellationToken, stats: Arc<ForwardMetrics>) ->
     // Spawn a periodic task that saves the peer address cache to disk every
     // 5 minutes. The task exits when the shutdown token fires, saving one
     // final snapshot.
-    crate::peercache::spawn_periodic_save(token.clone());
+    let cache_daemon = daemon.clone();
+    crate::peercache::spawn_periodic_save(token.clone(), move || {
+        cache_daemon.refresh_peer_cache();
+    });
 
     // Spawn a periodic task that sweeps `pruned_peers` for entries whose
     // network no longer exists (CONVERGE-009). The reconnect loop's own

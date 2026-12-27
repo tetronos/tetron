@@ -1288,7 +1288,8 @@ class StatusShowsLastSeenForOfflinePeers(Requirement):
       `is_coordinator`/`max_datagram_size`; IPC frames are
       `rmp_serde::to_vec_named` maps, so older clients ignore the unknown
       field and newer clients decode older daemons as `None`). Populated in
-      `diagnostics.rs::network_status` straight from the roster entry.
+      `diagnostics.rs::network_status` from the roster entry and the local
+      peer cache (LASTSEEN-LOCAL-001).
       Being a `tetron-proto` change, the sibling addon repos
       (`tetron-webui`, `tetron-systray`) get their standard
       wire-change check as follow-up.
@@ -1304,14 +1305,11 @@ class StatusShowsLastSeenForOfflinePeers(Requirement):
     - `--json` carries the raw `last_seen` Unix seconds via the struct
       field; consumers do their own age math.
 
-    Honest caveat, documented rather than papered over: `last_seen` is
-    stamped only when a coordinator is online to observe the disconnect. A
-    peer that died while no coordinator was up keeps its previous stamp
-    (admit time at worst), so the age shown is "as observed by the
-    network's admins," a lower bound on how current the value is -- fine
-    for the zombie-spotting purpose (a zombie's stamp is *old* under any
-    reading), misleading only if read as a precise liveness probe, which
-    the plain-text rendering's coarse units already discourage.
+    The value is the newer of the roster stamp (LASTSEEN-DISPLAY-ONLY-001:
+    written only when a coordinator observes a real disconnect) and this
+    node's own last contact (LASTSEEN-LOCAL-001). It is a lower bound: a peer
+    that neither this node nor a coordinator saw recently may have been
+    online since. The coarse units reflect that.
 
     Found: 2026-08-15, same review discussion as CONVERGE-011.
     """

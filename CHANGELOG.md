@@ -9,6 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - `tetron status` no longer shows every offline peer as gone since the coordinator's last restart. A failed connection attempt at startup was recorded as if the peer had just been seen. Ages already recorded this way stay until the peer is next online.
+- The offline age in `tetron status` now also counts when this machine itself last had a connection to the peer, and keeps it across restarts. Before, a coordinator that restarted while a peer was connected could show a much older age.
 
 ## [0.16.3] - 2026-12-16
 
