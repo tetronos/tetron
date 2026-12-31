@@ -20,7 +20,7 @@ All three are genuinely separate, opt-in clients talking to the same daemon unde
 
 **Name**
 
-<img src="docs/images/Tetron_mascot_ray.png" alt="Tetron mascot, a smiling electric ray" width="320">
+<img src="docs/images/Tetron_mascot_ray.png" alt="Tetron mascot, a smiling electric ray" width="96">
 
 TETRON: **T**erminal **E**nvironment **T**rusted **R**emote **O**peration **N**etworks
 
