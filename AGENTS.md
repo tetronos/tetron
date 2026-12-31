@@ -10,7 +10,7 @@ Any changes to tetron core require testing in the testsuite to verify no regress
 
 ## What tetron is (and is not)
 
-Tetron is a fork **derivative of [rayfish](https://github.com/rayfish/rayfish)**. tetron, a P2P mesh VPN powered by [iroh](https://iroh.computer), exists as a standalone product: connect machines into private overlay with stable identity-derived addresses. It follows a **"do one thing well"** Linux philosophy. It defaults to `10.88.0.0/24` (10.x slice avoids Tailscale's `100.64.0.0/10`). Tetron can have multiple terton networks, each with different IP range.
+Tetron, a P2P mesh VPN powered by [iroh](https://iroh.computer), exists as a standalone product: connect machines into private overlay with stable identity-derived addresses. It follows a **"do one thing well"** Linux philosophy. It defaults to `10.88.0.0/24` (10.x slice avoids Tailscale's `100.64.0.0/10`). Tetron can have multiple terton networks, each with different IP range.
 
 The binary is **`tetron`**. The Cargo **package/library is `tetron`** (`[package] name = "tetron"`, `[[bin]] name = "tetron"`), with internal use tetron::…` paths and an `info` default log filter (file-log verbosity is a `tetron config set log-level` knob, LOG-003). The helper crate is `tetron-proto`. 
 
