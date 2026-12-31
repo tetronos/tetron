@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking (Linux):** network interfaces are now named `tetron-<8 hex>`, for example `tetron-4888f52f`, instead of `tun0`, `tun1` and so on. Each network keeps its name after a restart, and it is the same on every Linux member. **Firewall rules that name `tun0` stop matching without an error, so a rule that blocks traffic no longer blocks it.** Before upgrading, look for them with `sudo nft list ruleset | grep -E 'tun[0-9]'` (or `sudo iptables-save | grep -E 'tun[0-9]'`) and use the new name, which `tetron status` shows after the upgrade, or `tetron*` in nft (`tetron+` in iptables) for all networks. macOS and Windows names do not change.
+
 ## [0.16.5] - 2026-12-27
 
 ### Fixed

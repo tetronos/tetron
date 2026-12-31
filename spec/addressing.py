@@ -1021,6 +1021,40 @@ class PerNetworkTunLifecycle(Requirement):
 
 
 # --------------------------------------------------------------------------
+# TUN-NAME-*: stable Linux interface names
+# --------------------------------------------------------------------------
+
+class LinuxInterfaceNamedPerNetwork(Requirement):
+    """REQUIREMENT-ID: TUN-NAME-001
+
+    On Linux, `tun::create` names each network's interface
+    `tetron-<8 hex>`: the hex of octets 1..5 of the node's overlay IPv6
+    address, the first four bytes of the network's own prefix hash
+    (`ipv6_network_prefix`, IPV6-001).
+
+    - Before: no name was requested, so the kernel gave the next free
+      `tunN`. The number depended on the order networks were attached and on
+      other VPN software, so a host firewall rule could end up on another
+      network's interface after a restart.
+    - The name is a pure function, `interface_name(v6)`, unit-tested on every
+      platform. Nothing is saved: the name is the same after a restart and on
+      every Linux member of the network, and differs between networks.
+    - It is exactly 15 characters, the longest name Linux accepts, and equals
+      the start of the Windows adapter name (`tetron-<12 hex>`, WIN-040).
+    - Linux only. macOS accepts nothing but `utunN`, so it keeps the
+      automatic name; Windows keeps its own name; on Android the packet
+      interface comes from the system.
+    - The name is a label for people and firewall rules, not a security
+      check: 32 bits can be matched on purpose by whoever creates a network.
+    - No wire change: the name is reported in `NetworkStatus.tun_name`
+      (STATUS-001) as before.
+
+    Depends on MULTISEG-003, IPV6-001, STATUS-001.
+    """
+    req_id = "TUN-NAME-001"
+
+
+# --------------------------------------------------------------------------
 # MULTISEG-004: relax SUBNET-010 (per-network TUN means no shared TUN left
 # for a subnet mismatch to break); SUBNET-014's warning mechanism retired
 # --------------------------------------------------------------------------

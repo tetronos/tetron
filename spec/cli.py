@@ -547,6 +547,12 @@ class StatusShowsTunInterfaceName(Requirement):
     `tetron status`'s new `interface` line (this requirement) or
     `ip link show` for finding the right interface per network, instead of
     a name that was always fictional.
+
+    **Addendum — Linux names are no longer automatic (TUN-NAME-001):** on
+    Linux the interface is now named `tetron-<8 hex>` per network, so the
+    `tun0`/`tun1` names above describe the earlier behavior. macOS still
+    gets an automatic `utunN`. This field reports the name in use on every
+    platform.
     """
     req_id = "STATUS-001"
 

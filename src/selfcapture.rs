@@ -2,7 +2,7 @@
 //! original overlay self-capture bug, renamed `TUN-CAPTURE-001`).
 //!
 //! Every tetron node's TUN device installs an OS subnet route (e.g.
-//! `10.88.0.0/24 -> tun0`) that iroh does not know is virtual, so it can
+//! `10.88.0.0/24 -> tetron-4888f52f`) that iroh does not know is virtual, so it can
 //! offer a peer's own overlay IP as a direct-dial candidate; any peer
 //! sharing that same subnet route locally swallows the resulting packet
 //! into its own kernel/tetron forwarder instead of ever reaching the real

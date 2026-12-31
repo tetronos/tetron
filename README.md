@@ -175,7 +175,7 @@ A node that belongs to two networks does **not** automatically route traffic bet
 
 <img src="docs/tetron.jpeg" alt="Diagram: each tetron node runs the same daemon, encrypts traffic with QUIC over ChaCha20-Poly1305, and connects directly to peers once iroh's shared relay/discovery infrastructure has helped them find each other and punch through NAT." width="900">
 
-Every node runs the identical daemon. Once two nodes can reach each other, traffic moves directly between them over an encrypted QUIC/UDP tunnel -- iroh's shared relay/discovery infrastructure only brokers the initial introduction and NAT traversal, and is never in the data path for an established connection. Each node's TUN device carries whatever name the OS assigns it (`tun0`, `tun1`, ...), not a fixed name.
+Every node runs the identical daemon. Once two nodes can reach each other, traffic moves directly between them over an encrypted QUIC/UDP tunnel -- iroh's shared relay/discovery infrastructure only brokers the initial introduction and NAT traversal, and is never in the data path for an established connection. On Linux each network's TUN device is named `tetron-<8 hex>`, the same on every member; macOS assigns its own `utunN` name.
 
 For a longer, narrative take on the same architecture, see [**Tetron: Anatomy of a Mesh**](https://tetronos.github.io/tetron/Tetron_AnatomyofaMesh.html) -- a field-guide-style writeup covering the daemon's internal structure, the path a packet takes, and how concurrent state is held. Third-party-style piece, included for a different angle on the same system rather than as an authoritative reference -- some details are simplified for narrative flow.
 
