@@ -1021,7 +1021,11 @@ class PerNetworkTunLifecycle(Requirement):
 
 
 # --------------------------------------------------------------------------
-# TUN-NAME-*: stable Linux interface names
+# TUN-NAME-*: stable Linux interface names. Order: TUN-NAME-001 first (the
+# name), then TUN-NAME-002 (what happens when that name can not be used).
+# TUN-NAME-002 needs the fixed name that TUN-NAME-001 introduces, and a
+# release must carry both: with a fixed name alone, a name conflict leaves a
+# network without an interface.
 # --------------------------------------------------------------------------
 
 class LinuxInterfaceNamedPerNetwork(Requirement):
@@ -1052,6 +1056,31 @@ class LinuxInterfaceNamedPerNetwork(Requirement):
     Depends on MULTISEG-003, IPV6-001, STATUS-001.
     """
     req_id = "TUN-NAME-001"
+
+
+class LinuxInterfaceNameFallback(Requirement):
+    """REQUIREMENT-ID: TUN-NAME-002
+
+    When the interface can not be created under its TUN-NAME-001 name,
+    `tun::create` logs a warning and tries once more with an automatic name,
+    `tetron<N>`, where the kernel picks the lowest free number.
+
+    - Why: the name can be in use, by an interface someone else made, by a
+      network whose first four hash bytes are equal, or by the same network's
+      previous interface while its teardown still runs (leave, then join
+      again). `create_and_attach_network_tun` only logs a failed creation, so
+      without the retry the join would report success with no interface.
+    - Every error of the first attempt leads to the retry. When the cause is
+      something else (no privileges, no `/dev/net/tun`), the retry fails the
+      same way and its error is returned as before.
+    - The automatic name keeps the `tetron` prefix instead of the kernel's
+      default `tunN`, so a firewall rule written for `tetron*` covers it too.
+    - The name in use is always the one read back from the device, so status,
+      link, route and teardown calls act on the right interface.
+
+    Depends on TUN-NAME-001.
+    """
+    req_id = "TUN-NAME-002"
 
 
 # --------------------------------------------------------------------------

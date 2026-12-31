@@ -292,7 +292,8 @@ curl http://10.88.0.2:8080
 # with the host firewall on the TUN interface. On Linux each network's
 # interface is named tetron-<8 hex>, the same after every restart and on
 # every Linux member of that network. Find yours with `tetron status` (the
-# "interface" line per network) or `ip link show`:
+# "interface" line per network) or `ip link show`. If something else already
+# uses that name, tetron logs a warning and uses tetron0, tetron1, ...:
 #   nft add rule inet filter input iifname "tetron-4888f52f" tcp dport != 22 drop
 # or cover every tetron network at once:
 #   nft add rule inet filter input iifname "tetron*" tcp dport != 22 drop
