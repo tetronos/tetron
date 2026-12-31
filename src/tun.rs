@@ -234,6 +234,16 @@ pub fn adapter_identity(v6: Ipv6Addr) -> (String, u128) {
     (name, u128::from_be_bytes(guid))
 }
 
+/// Linux interface name for a network (TUN-NAME-001), from the node's overlay
+/// IPv6 address: the first four bytes of the network's prefix hash, so it is
+/// the same on every member and after a restart. Exactly 15 characters, the
+/// Linux maximum. A label, not a security check: 32 bits can be matched on
+/// purpose.
+#[cfg(any(target_os = "linux", test))]
+pub fn interface_name(v6: Ipv6Addr) -> String {
+    format!("tetron-{}", hex::encode(&v6.octets()[1..5]))
+}
+
 /// A packet reader gated by its network's `active` flag (WIN-044). On Windows
 /// standby leaves the Wintun adapter up (disabling it would end the session),
 /// so packets the host sends into the adapter while the network is on standby
@@ -285,8 +295,9 @@ pub async fn create(
         .mtu(TUN_MTU)
         .up();
 
+    // macOS accepts only `utunN` names, so it keeps the automatic one.
     #[cfg(target_os = "linux")]
-    config.platform_config(|p| {
+    config.tun_name(interface_name(v6)).platform_config(|p| {
         p.ensure_root_privileges(true);
     });
 
@@ -766,6 +777,23 @@ mod tests {
         assert_eq!(bytes[6] >> 4, 8);
         assert_eq!(bytes[8] >> 6, 0b10);
         assert!(name.len() <= 127);
+    }
+
+    #[test]
+    fn interface_name_is_stable_per_network() {
+        // TUN-NAME-001: same network, different node -> same name.
+        let a: Ipv6Addr = "2ab:cdef:0123:4500:1111:2222:3333:4444".parse().unwrap();
+        let b: Ipv6Addr = "2ab:cdef:0123:4599:aaaa:bbbb:cccc:dddd".parse().unwrap();
+        let other: Ipv6Addr = "2ab:cdee:0123:4500:1111:2222:3333:4444".parse().unwrap();
+        assert_eq!(interface_name(a), "tetron-abcdef01");
+        assert_eq!(interface_name(b), interface_name(a));
+        assert_ne!(interface_name(other), interface_name(a));
+        // Leading zeros stay, so the length never changes; 15 is the Linux limit.
+        let zeros: Ipv6Addr = "200::1".parse().unwrap();
+        assert_eq!(interface_name(zeros), "tetron-00000000");
+        assert_eq!(interface_name(a).len(), 15);
+        // The start of the same network's Windows adapter name (WIN-040).
+        assert!(adapter_identity(a).0.starts_with(&interface_name(a)));
     }
 
     struct FakeReader(Vec<&'static [u8]>);

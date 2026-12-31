@@ -311,7 +311,8 @@ pub struct NetworkStatus {
     pub network_key: Option<String>,
     pub member_count: usize,
     pub peers: Vec<PeerStatus>,
-    /// Name of this network's OS TUN device (e.g. `tun0`), so a node
+    /// Name of this network's OS TUN device (e.g.
+    /// `tetron-4888f52f` on Linux, `utun4` on macOS), so a node
     /// belonging to several networks can tell which interface is which
     /// (host firewall rules, `ip link show`, etc.) instead of guessing.
     #[serde(default)]
