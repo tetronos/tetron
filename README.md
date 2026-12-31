@@ -20,6 +20,8 @@ All three are genuinely separate, opt-in clients talking to the same daemon unde
 
 **Name**
 
+TETRON: **T**erminal **E**nvironment **T**rusted **R**emote **O**peration **N**etworks
+
 <img src="docs/images/torpedo2.png" alt="Electric ray (Torpedo californica)" width="320">
 Electric ray *Tetronarce californica*
 
