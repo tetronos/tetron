@@ -244,6 +244,25 @@ pub fn interface_name(v6: Ipv6Addr) -> String {
     format!("tetron-{}", hex::encode(&v6.octets()[1..5]))
 }
 
+/// The automatic Linux interface name: the kernel replaces `%d` with the lowest
+/// free number. Keeps the prefix, so a firewall rule on `tetron*` still matches.
+#[cfg(any(target_os = "linux", test))]
+const AUTOMATIC_INTERFACE_NAME: &str = "tetron%d";
+
+/// Runs `open` with `name`, and once more with an automatic name if that fails
+/// (TUN-NAME-002): the name can be in use, and a network must not end up
+/// without an interface for that reason.
+#[cfg(any(target_os = "linux", test))]
+fn with_name_fallback<T, E: std::fmt::Display>(
+    name: &str,
+    mut open: impl FnMut(&str) -> std::result::Result<T, E>,
+) -> std::result::Result<T, E> {
+    open(name).or_else(|e| {
+        tracing::warn!(tun = %name, error = %e, "could not create the TUN device under its own name; using an automatic interface name");
+        open(AUTOMATIC_INTERFACE_NAME)
+    })
+}
+
 /// A packet reader gated by its network's `active` flag (WIN-044). On Windows
 /// standby leaves the Wintun adapter up (disabling it would end the session),
 /// so packets the host sends into the adapter while the network is on standby
@@ -295,12 +314,17 @@ pub async fn create(
         .mtu(TUN_MTU)
         .up();
 
-    // macOS accepts only `utunN` names, so it keeps the automatic one.
     #[cfg(target_os = "linux")]
-    config.tun_name(interface_name(v6)).platform_config(|p| {
-        p.ensure_root_privileges(true);
-    });
-
+    let device = {
+        config.platform_config(|p| {
+            p.ensure_root_privileges(true);
+        });
+        with_name_fallback(&interface_name(v6), |name| {
+            tun::create_as_async(config.tun_name(name))
+        })?
+    };
+    // macOS accepts only `utunN` names, so it keeps the automatic one.
+    #[cfg(not(target_os = "linux"))]
     let device = tun::create_as_async(&config)?;
     let tun_name = device
         .as_ref()
@@ -794,6 +818,39 @@ mod tests {
         assert_eq!(interface_name(a).len(), 15);
         // The start of the same network's Windows adapter name (WIN-040).
         assert!(adapter_identity(a).0.starts_with(&interface_name(a)));
+    }
+
+    #[test]
+    fn taken_interface_name_falls_back_to_an_automatic_one() {
+        // TUN-NAME-002.
+        let mut tried = Vec::new();
+        let got = with_name_fallback("tetron-abcdef01", |name| {
+            tried.push(name.to_string());
+            if name == "tetron-abcdef01" {
+                Err("busy")
+            } else {
+                Ok(name.to_string())
+            }
+        });
+        assert_eq!(got, Ok("tetron%d".to_string()));
+        assert_eq!(tried, ["tetron-abcdef01", "tetron%d"]);
+
+        // The name is free: one attempt.
+        let mut calls = 0;
+        let got = with_name_fallback("tetron-abcdef01", |name| {
+            calls += 1;
+            Ok::<_, &str>(name.to_string())
+        });
+        assert_eq!(got, Ok("tetron-abcdef01".to_string()));
+        assert_eq!(calls, 1);
+
+        // Any other cause: the retry fails too, and its error is returned.
+        let mut calls = 0;
+        let got = with_name_fallback("tetron-abcdef01", |_| {
+            calls += 1;
+            Err::<(), _>(format!("failure {calls}"))
+        });
+        assert_eq!(got, Err("failure 2".to_string()));
     }
 
     struct FakeReader(Vec<&'static [u8]>);
