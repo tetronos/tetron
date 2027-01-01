@@ -174,3 +174,22 @@ class ReleaseDispatchToClients(Requirement):
     (checked in reconcile by the existing workflow checks).
     """
     req_id = "PROTO-REL-001"
+
+
+class ProtoDependsOnIrohBaseOnly(Requirement):
+    """REQUIREMENT-ID: PROTO-DEPS-001
+
+    `tetron-proto` takes `EndpointId` and `SecretKey` from `iroh-base` (feature
+    `key`), never from `iroh`. The crate needs only the key types. Depending on
+    `iroh` put the whole networking stack, its DNS library included, in the
+    lockfile of every client, so each advisory against that stack was reported
+    for programs that never run it.
+
+    `iroh` re-exports the same types, so this changes neither the wire format
+    nor the public types: a client that names `iroh::EndpointId` still
+    compiles. The daemon keeps its own `iroh` dependency.
+
+    Tests: the `tetron-proto` manifest has an `iroh-base` dependency and no
+    `iroh` dependency.
+    """
+    req_id = "PROTO-DEPS-001"

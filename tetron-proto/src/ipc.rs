@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use bytes::{Bytes, BytesMut};
-use iroh::EndpointId;
+use iroh_base::EndpointId;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncRead, AsyncWrite};
 #[cfg(unix)]
@@ -942,7 +942,7 @@ mod tests {
 
     #[test]
     fn test_response_roundtrip() {
-        let key = iroh::SecretKey::generate().public();
+        let key = iroh_base::SecretKey::generate().public();
         let resp = IpcMessage::Created {
             network: "test".to_string(),
             network_key: key,
@@ -1093,8 +1093,8 @@ mod tests {
 
     #[test]
     fn test_status_response_roundtrip() {
-        let ep_id = iroh::SecretKey::generate().public();
-        let peer_id = iroh::SecretKey::generate().public();
+        let ep_id = iroh_base::SecretKey::generate().public();
+        let peer_id = iroh_base::SecretKey::generate().public();
         let resp = IpcMessage::StatusResponse {
             endpoint_id: ep_id,
             active: true,
@@ -1315,7 +1315,7 @@ mod tests {
                 bytes_tx: u64,
             },
         }
-        let id = iroh::SecretKey::generate().public();
+        let id = iroh_base::SecretKey::generate().public();
         let old = Old::StatusResponse {
             endpoint_id: id,
             active: true,
