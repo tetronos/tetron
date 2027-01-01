@@ -28,7 +28,7 @@ mod tests {
         let v = env!("CARGO_PKG_VERSION");
         let want: Vec<&str> = v.split('.').take(2).collect();
         assert_eq!(super::PROTOCOL_EPOCH, want.join("."));
-        assert_eq!(super::PROTOCOL_EPOCH, "0.16");
+        assert_eq!(super::PROTOCOL_EPOCH, "0.17");
     }
 
     /// PROTO-DEPS-001: clients must not inherit the whole iroh stack.
