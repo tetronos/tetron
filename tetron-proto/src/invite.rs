@@ -18,7 +18,7 @@
 //! stay in `tetron`'s own `src/invite.rs` — only the stateless codec moves.
 
 use anyhow::{Result, bail};
-use iroh::EndpointId;
+use iroh_base::EndpointId;
 
 /// Length of the random invite secret, in bytes (128 bits). Duplicated from
 /// `tetron::invite::SECRET_LEN` rather than imported — this crate cannot
@@ -144,7 +144,7 @@ mod tests {
     fn test_id(seed: u8) -> EndpointId {
         let mut key_bytes = [0u8; 32];
         key_bytes[0] = seed;
-        iroh::SecretKey::from(key_bytes).public()
+        iroh_base::SecretKey::from(key_bytes).public()
     }
 
     #[test]

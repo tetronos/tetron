@@ -30,4 +30,17 @@ mod tests {
         assert_eq!(super::PROTOCOL_EPOCH, want.join("."));
         assert_eq!(super::PROTOCOL_EPOCH, "0.16");
     }
+
+    /// PROTO-DEPS-001: clients must not inherit the whole iroh stack.
+    #[test]
+    fn depends_on_iroh_base_not_iroh() {
+        let has = |name: &str| {
+            include_str!("../Cargo.toml")
+                .lines()
+                .filter_map(|l| l.split_once('='))
+                .any(|(key, _)| key.trim() == name)
+        };
+        assert!(has("iroh-base"));
+        assert!(!has("iroh"));
+    }
 }
