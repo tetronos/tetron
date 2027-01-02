@@ -345,6 +345,12 @@ class CrateIdentityGate(Constraint):
     `github.com/tetronos/tetron` -- the actual contact path, same
     "GitHub only, no personal email in a published file" policy
     `SECURITY.md` already follows (`RENAME-013`).
+
+    **Third addendum -- a crate names only the people who wrote it.**
+    `veilid-transport/Cargo.toml` had the author list of the `tetron` crate
+    copied into it, although Dario wrote nothing in that crate. Its `authors`
+    is `["ErikAllanKincaid"]`. `tetron` and `tetron-proto` keep both names,
+    which is true for them. A new crate never copies the list.
     """
     constraint_id = "CON-M03"
     enforcement_logic = "{{ crate_identity.leak_count == 0 }}"

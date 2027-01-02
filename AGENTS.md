@@ -18,7 +18,7 @@ The binary is **`tetron`**. The Cargo **package/library is `tetron`** (`[package
 
 Tetron has a growing list of addons. ../tetron-mobile/ ../tetron-relay/ ../tetron-systray/ ../tetron-testsuite/ ../tetron-webui/ etc.  Each has it's own README.md and workflow.
 
-**Author attribution:** `Cargo.toml`/`tetron-proto/Cargo.toml`'s `authors` is `["Dario", "ErikAllanKincaid"]` — Security reports go through GitHub private reporting (`SECURITY.md`), not email.
+**Author attribution:** `Cargo.toml`/`tetron-proto/Cargo.toml`'s `authors` is `["Dario", "ErikAllanKincaid"]`, because both wrote them; any other crate names only who wrote it (`veilid-transport`: `["ErikAllanKincaid"]`). Security reports go through GitHub private reporting (`SECURITY.md`), not email.
 
 ## Spec-first workflow (libspec + reconcile.py)
 
